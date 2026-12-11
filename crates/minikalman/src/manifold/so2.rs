@@ -139,3 +139,19 @@ mod tests {
         assert!((body[0] - 1.0).abs() < 2.0 * TOLERANCE && body[1].abs() < 2.0 * TOLERANCE);
     }
 }
+
+#[cfg(all(test, feature = "fixed"))]
+mod fixed_tests {
+    use super::*;
+    use fixed::types::I16F16;
+
+    /// A heading in Q16.16 wraps across ±π without any trigonometry.
+    #[test]
+    fn fixed_point_heading_wraps() {
+        let mut heading = So2::new(I16F16::from_num(3.1));
+        heading.retract(&[I16F16::from_num(0.1)]);
+
+        let expected = I16F16::from_num(3.2 - core::f64::consts::TAU);
+        assert!((heading.angle() - expected).abs() < I16F16::from_num(1e-3));
+    }
+}

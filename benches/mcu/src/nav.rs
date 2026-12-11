@@ -2,7 +2,7 @@
 //!
 //! `no_std`, `f32`, no allocation; trigonometry from `libm`, square roots from minikalman's
 //! `square_root` (so the `unsafe` feature decides between `vsqrt.f32` and `libm::sqrtf`).
-//! The model is the one of `crates/minikalman/examples/attitude_eskf.rs` (#184), written as
+//! The equations are those of `crates/minikalman/examples/attitude_eskf.rs` (#184), written as
 //! 3×3 blocks placed at an offset, so the same functions serve both state layouts:
 //!
 //! ```text

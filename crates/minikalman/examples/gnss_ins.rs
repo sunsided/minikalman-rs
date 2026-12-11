@@ -150,10 +150,11 @@
 //! a `static` (`Storage::new` is `const`). The stack per step is 676 to 1 484 bytes on top
 //! (the Renode run below).
 //!
-//! The instruction counts of this model are measured in Renode by the `ins_12x5` workload of
-//! `benches/mcu` (README sections "Navigation workloads" and
+//! The instruction counts of this model, with the injection written by hand, are measured in
+//! Renode by the `ins_12x5` workload of `benches/mcu` (README sections "Navigation workloads" and
 //! ["Time budget"](https://github.com/sunsided/minikalman-rs/blob/main/benches/mcu/README.md#time-budget)).
-//! Mean per call, at the revision of #185:
+//! `ManifoldKalman` includes `reset` in each correction and costs about the same, see "Hand-written
+//! against `ManifoldKalman`" there. Mean per call, at the revision of #185:
 //!
 //! | operation | M4F `"s"` | M4F `3` | M0+ `"s"` |
 //! |---|---:|---:|---:|
@@ -1306,7 +1307,7 @@ fn check(stats: &Stats) -> ExitCode {
 
 /// Asserts that the INS-specific model blocks match their definitions by finite differences.
 ///
-/// The attitude blocks (`Exp(u)ᵀ`, the yaw row, the reset) are checked by `attitude-eskf`;
+/// The attitude blocks (`Exp(u)ᵀ`, the yaw row) are checked by `attitude-eskf`;
 /// here the velocity–attitude block `−R̂·[f]×·Δt` of `F`, the yaw row at a tilted attitude, and
 /// the series of `Exp` against `sinf`/`cosf` where it hands over.
 fn check_helpers() {
