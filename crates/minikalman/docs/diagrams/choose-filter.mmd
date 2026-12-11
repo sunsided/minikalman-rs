@@ -13,7 +13,9 @@ flowchart LR
     square_root["square_root<br/>SquareRootKalman<br/>(floating point)"]
     information["information<br/>InformationFilter::fuse"]
     ud["ud<br/>UdKalman<br/>(fixed point, no square roots)"]
+    curved{{"rotation or pose<br/>in the state?"}}
     extended["extended<br/>ExtendedKalman"]
+    manifold["manifold<br/>ManifoldKalman"]
     unscented["unscented<br/>UnscentedKalman<br/>(CKF: α=1, β=0, κ=0)"]
     outliers{{"outliers or<br/>heavy tails?"}}
     gate["set_gate<br/>correct_robust, correct_nonlinear_robust,<br/>correct_sigma_point_robust (Student-t)<br/>correct_predictively_oriented (regular)<br/>correct_nonlinear_predictively_oriented (extended)"]
@@ -36,9 +38,11 @@ flowchart LR
     definite -- yes --> ud
     fusion -- yes --> information
     linear -- no --> jacobians
-    jacobians -- yes --> extended
+    jacobians -- yes --> curved
+    curved -- no --> extended
+    curved -- yes --> manifold
     jacobians -- no --> unscented
-    regular & extended & unscented --> outliers
+    regular & extended & manifold & unscented --> outliers
     outliers -. yes .-> gate
     outliers --> noise
     noise -. yes .-> adapt

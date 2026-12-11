@@ -55,7 +55,9 @@ flowchart LR
     square_root["square_root<br/>SquareRootKalman<br/>(floating point)"]
     information["information<br/>InformationFilter::fuse"]
     ud["ud<br/>UdKalman<br/>(fixed point, no square roots)"]
+    curved{{"rotation or pose<br/>in the state?"}}
     extended["extended<br/>ExtendedKalman"]
+    manifold["manifold<br/>ManifoldKalman"]
     unscented["unscented<br/>UnscentedKalman<br/>(CKF: α=1, β=0, κ=0)"]
     outliers{{"outliers or<br/>heavy tails?"}}
     gate["set_gate<br/>correct_robust, correct_nonlinear_robust,<br/>correct_sigma_point_robust (Student-t)<br/>correct_predictively_oriented (regular)<br/>correct_nonlinear_predictively_oriented (extended)"]
@@ -78,9 +80,11 @@ flowchart LR
     definite -- yes --> ud
     fusion -- yes --> information
     linear -- no --> jacobians
-    jacobians -- yes --> extended
+    jacobians -- yes --> curved
+    curved -- no --> extended
+    curved -- yes --> manifold
     jacobians -- no --> unscented
-    regular & extended & unscented --> outliers
+    regular & extended & manifold & unscented --> outliers
     outliers -. yes .-> gate
     outliers --> noise
     noise -. yes .-> adapt
@@ -821,13 +825,18 @@ see the [`radar-2d`](https://github.com/sunsided/minikalman-rs/blob/main/crates/
 cargo run --example radar-2d --features=std
 ```
 
-For attitudes and poses, which live on a Lie group rather than in a vector space, the crate
-docs' "Filtering on manifolds" recipe keeps the state on the group and lets the EKF estimate a
-small error. The [`attitude-eskf`] example applies it to an IMU: a quaternion error-state
+For attitudes and poses, which live on a Lie group rather than in a vector space, use
+[`ManifoldKalman`](https://docs.rs/minikalman/latest/minikalman/manifold/index.html). It owns the
+state in whatever type you keep it, estimates a small error around it, and moves that error into the
+state after each correction. Your type only has to implement the `Manifold` trait, which has one
+required method. The [`se2-iekf`] example does this for a planar pose on SE(2).
+
+The same filter can be written by hand on the extended filter, see "Filtering on manifolds" in the
+crate docs. The [`attitude-eskf`] example applies it to an IMU: a quaternion error-state
 filter in `f32` without allocation (six states, 1448 bytes of storage), with gyro prediction
 at a varying time step, an accelerometer tilt update gated by its NIS so that dynamic
 acceleration is rejected (where a ±10 % `|a|` window lets a 3 m/s² turn through), and an
-external heading. The [`se2-iekf`] example does the same for a planar pose on SE(2).
+external heading.
 
 ```shell
 cargo run --example attitude-eskf --features=std
