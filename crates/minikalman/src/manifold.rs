@@ -111,7 +111,8 @@
 //! `A` and `H` are derivatives with respect to the error `ξ`, not to the entries of `X̂`, and
 //! they follow the side on which [`Manifold::retract`] applies it: with `X̂·Exp(ξ)` the error is
 //! expressed in the body frame, with `Exp(ξ)·X̂` in the world frame. `P` and `Q` are covariances
-//! of `ξ` in the same frame. The [`extended`](crate::extended) module documentation has the
+//! of `ξ` in the same frame. [`numeric_jacobian`] computes both by central differences if you have
+//! no closed form yet, or want to check one. The [`extended`](crate::extended) module documentation has the
 //! background, including when the invariant form of the error pays off.
 
 use core::ops::AddAssign;
@@ -119,10 +120,12 @@ use core::ops::AddAssign;
 use crate::matrix::{MatrixDataType, MatrixMut};
 
 mod filter;
+mod numeric_jacobian;
 mod so2;
 mod so3;
 
 pub use filter::ManifoldKalman;
+pub use numeric_jacobian::{LocalDifference, numeric_jacobian};
 pub use so2::So2;
 pub use so3::So3;
 

@@ -831,7 +831,8 @@ state in whatever type you keep it, estimates a small error around it, and moves
 state after each correction. Your type only has to implement the `Manifold` trait, which has one
 required method. Implementations for headings (`So2`) and 3-D attitudes (`So3`, a unit quaternion)
 are included, and you can combine or replace them. The [`se2-iekf`] example brings its own type
-for a planar pose on SE(2).
+for a planar pose on SE(2). `numeric_jacobian` computes the Jacobians by central differences while
+you have no closed form.
 
 The [`attitude-eskf`] example applies the filter to an IMU: a quaternion error-state
 filter in `f32` without allocation (six states, 1448 bytes of storage), with gyro prediction

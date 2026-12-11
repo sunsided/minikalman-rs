@@ -1,6 +1,6 @@
 //! The default state for 3-D attitudes.
 
-use crate::manifold::{Manifold, dot, reset_covariance_block};
+use crate::manifold::{LocalDifference, Manifold, dot, reset_covariance_block};
 use crate::matrix::{MatrixMut, Trigonometry};
 
 /// Rotation angle in radians below which series replace the trigonometric functions.
@@ -283,6 +283,15 @@ where
         P: MatrixMut<3, 3, T>,
     {
         reset_covariance_block(p, 0, &Self::reset_jacobian(*delta));
+    }
+}
+
+impl<T> LocalDifference<3, T> for So3<T>
+where
+    T: Trigonometry,
+{
+    fn difference(&self, origin: &Self) -> [T; 3] {
+        origin.inverse().compose(self).log()
     }
 }
 
