@@ -175,6 +175,19 @@ function run(name, ...args) {
   for (const args of [[0, 0, 0, 0, 0, 0], [4294967295, 99, 99999, 999, 99, 1]]) run("attitude", ...args);
 }
 
+// Pose: (seed, initial heading error in degrees, fix sigma). Summary: [time to the heading
+// (manifold, plain), rms position (manifold, plain), late heading error (manifold, plain)].
+{
+  const s = run("pose", 80, 170, 0.5);
+  console.log(`pose: heading found after ${fmt([s[0]])} s (manifold) vs ${fmt([s[1]])} s (plain)`);
+  // The page's note quotes these two numbers.
+  check(Math.round(s[0]) === 16 && Math.round(s[1]) === 39, "pose: the note quotes 16 s (manifold) and 39 s (plain)");
+  for (const args of [[0, NaN, 0], [4294967295, 999, 99]]) {
+    const e = run("pose", ...args);
+    check([2, 3, 4, 5].every((i) => Number.isFinite(e[i])), `pose(${args}): ${fmt(e.slice(0, 6))}`);
+  }
+}
+
 if (failures.length > 0) {
   for (const failure of failures) console.error(failure);
   process.exit(1);

@@ -4,7 +4,7 @@ import { themeToggle } from "./lab.js";
 
 themeToggle(document.getElementById("theme"));
 
-const experiments = ["basics", "radar", "outliers", "numerics", "smoothing", "parameters", "attitude"];
+const experiments = ["basics", "radar", "outliers", "numerics", "smoothing", "parameters", "attitude", "pose"];
 
 for (const name of experiments) {
   const section = document.getElementById(name);

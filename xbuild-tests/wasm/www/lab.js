@@ -120,6 +120,36 @@ export function knobs(formats, onChange) {
   return read;
 }
 
+/**
+ * Wires a play button and a time slider. `show()` runs whenever the slider's value changes,
+ * `rate` is in slider steps per second. Playing loops, and never starts by itself.
+ */
+export function playback(button, slider, rate, show) {
+  let playing = false, lastFrame = 0, position = 0;
+  function frame(now) {
+    if (!playing) return;
+    position += ((now - lastFrame) / 1000) * rate;
+    lastFrame = now;
+    if (position > Number(slider.max)) position = 0;
+    slider.value = String(Math.floor(position));
+    show();
+    requestAnimationFrame(frame);
+  }
+  button.addEventListener("click", () => {
+    playing = !playing;
+    button.textContent = playing ? "Pause" : "Play";
+    if (playing) {
+      lastFrame = performance.now();
+      position = Number(slider.value);
+      requestAnimationFrame(frame);
+    }
+  });
+  slider.addEventListener("input", () => {
+    position = Number(slider.value);
+    show();
+  });
+}
+
 // ── Theme and motion ──
 
 export const reducedMotion = matchMedia("(prefers-reduced-motion: reduce)");

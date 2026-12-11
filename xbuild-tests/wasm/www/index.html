@@ -440,6 +440,59 @@
         </dl>
       </div>
     </section>
+
+    <section class="wrap experiment" id="pose" aria-labelledby="pose-title">
+      <div class="notes">
+        <h2 id="pose-title">Pose: starting out facing the wrong way</h2>
+        <p class="api"><code>manifold::ManifoldKalman</code> on a pose, next to <code>extended::ExtendedKalman</code></p>
+        <p>
+          A robot drives a slalom at 1 m/s. It measures its speed and turn rate, and gets a
+          <span style="color: var(--meas)">position fix</span> once per second. Nothing measures the heading, and both
+          filters start with it 170° off. They have to work it out from how the fixes move.
+        </p>
+        <p>
+          Both get the same readings, prior and noise. The <span style="color: var(--c1)">plain EKF</span> estimates the
+          numbers (x, y, θ). The <span style="color: var(--c2)">manifold filter</span> holds a pose, a point on the curved
+          space SE(2), and estimates the error as seen from the robot. Its Jacobians then do not depend on the
+          estimate, so a wrong heading does not spoil them. The pose is a type of the demo's own: the filter only asks
+          it how to apply an error and how to carry the covariance along.
+        </p>
+        <div class="knobs">
+          <label class="knob"><span>Initial heading error</span><input id="po-offset" type="range" min="0" max="180" step="5" value="170"><output for="po-offset"></output></label>
+          <label class="knob"><span>Position fix σ</span><input id="po-sigma" type="range" min="0.1" max="3" step="0.1" value="0.5"><output for="po-sigma"></output></label>
+          <label class="knob"><span>Noise seed</span><input id="po-seed" type="range" min="1" max="300" step="1" value="80"><output for="po-seed"></output></label>
+        </div>
+        <p class="seeing">
+          <strong>What you're seeing:</strong> the arrows show where each filter believes the robot points. The manifold
+          filter's heading stays within 10° of the truth from 16 s on, the plain EKF's from 39 s on. That is a typical run:
+          over 500 seeds the medians are 16 s and 40 s, and in 57 of them the plain EKF does not get there within the
+          minute. Reduce the initial error to 90° or less at this fix noise and the two perform alike, so for a roughly
+          known heading the plain EKF is fine.
+        </p>
+        <p class="source">Read the experiment in <a href="https://github.com/sunsided/minikalman-rs/blob/main/xbuild-tests/wasm/src/pose.rs"><code>pose.rs</code></a>, the full <a href="https://github.com/sunsided/minikalman-rs/blob/main/crates/minikalman/examples/se2_iekf.rs"><code>se2_iekf</code></a> example, and the <a href="https://github.com/sunsided/minikalman-rs/blob/main/crates/minikalman/src/manifold.rs"><code>manifold</code></a> module, which also has ready-made 2-D and 3-D rotations.</p>
+      </div>
+      <div class="instrument">
+        <div class="scope"><span class="scope-title">map, arrows show the heading</span><canvas class="map" id="po-map" role="img" aria-label="Map of the robot's path"></canvas></div>
+        <div class="knob scrub">
+          <button id="po-play" type="button">Play</button>
+          <input id="po-time" type="range" min="0" max="599" step="1" value="300" aria-label="Time">
+          <output for="po-time" id="po-time-value"></output>
+        </div>
+        <div class="scope"><span class="scope-title">heading error (°)</span><canvas id="po-error" role="img" aria-label="Heading error over time of both filters"></canvas></div>
+        <ul class="legend">
+          <li><span class="swatch dashed" style="--color: var(--truth)"></span>truth</li>
+          <li><span class="swatch dot" style="--color: var(--meas)"></span>position fix</li>
+          <li><span class="swatch" style="--color: var(--c2)"></span>manifold filter</li>
+          <li><span class="swatch" style="--color: var(--c1)"></span>plain EKF</li>
+        </ul>
+        <dl class="readouts">
+          <div class="readout" id="po-f0" style="--color: var(--c2)"><dt>Manifold: heading within 10° after</dt><dd>—</dd></div>
+          <div class="readout" id="po-f1" style="--color: var(--c1)"><dt>Plain EKF: heading within 10° after</dt><dd>—</dd></div>
+          <div class="readout" id="po-p0" style="--color: var(--c2)"><dt>Manifold: RMS position error</dt><dd>—</dd></div>
+          <div class="readout" id="po-p1" style="--color: var(--c1)"><dt>Plain EKF: RMS position error</dt><dd>—</dd></div>
+        </dl>
+      </div>
+    </section>
   </main>
 
   <footer class="wrap">

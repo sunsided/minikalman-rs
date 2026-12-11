@@ -22,6 +22,7 @@ Every trace is computed by minikalman in the module; JS only draws.
 | Smoothing | Filter vs fixed-lag vs RTS smoother through a gap in the readings | `smoothing.rs` | `exp-smoothing.js` |
 | Parameter estimation | Dual RLS + Kalman filter vs a joint augmented-state EKF on a motor plant with a load step | `parameters.rs` | `exp-parameters.js` |
 | Attitude | A quaternion error-state EKF with an NIS-gated accelerometer vs a ±10 % window on the accelerometer magnitude, with horizon dials | `attitude.rs` | `exp-attitude.js` |
+| Pose | `ManifoldKalman` on an SE(2) pose vs a plain EKF on `(x, y, θ)` for a robot that starts with a wrong heading, on a map | `pose.rs` | `exp-pose.js` |
 
 `lab.js` holds the shared glue: loading the module, reading a run, the canvas
 plots, knobs, theme. `main.js` starts each experiment; one failing does not stop
@@ -46,6 +47,7 @@ channels and its summary values.
 | `smoothing_run(seed, sigma, q, gap)` | See `smoothing.rs` |
 | `parameters_run(seed, sensor_sigma, log_q, forgetting)` | See `parameters.rs` |
 | `attitude_run(seed, dynamics, gate, hold_off, window, heading)` | See `attitude.rs` |
+| `pose_run(seed, offset, sigma)` | See `pose.rs` |
 
 Read both buffers as a `Float32Array` over `memory.buffer` after each run. Each
 experiment on the page gets its own instance of the module, so a trap in one
@@ -93,7 +95,7 @@ python3 -m http.server --directory xbuild-tests/wasm/www
 
 Then open <http://localhost:8000>. The workspace release profile keeps debug
 info for the embedded targets; the two environment variables drop it here,
-which brings the module to about 195 kB (70 kB gzipped). `task example:wasm`
+which brings the module to about 210 kB (75 kB gzipped). `task example:wasm`
 does the same.
 
 The `GitHub Pages` workflow builds the same module and deploys `www/` on every
