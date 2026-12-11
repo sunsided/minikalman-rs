@@ -651,6 +651,10 @@ button:disabled {
   margin: 0 auto 0.25rem;
 }
 
+.scope canvas.map {
+  aspect-ratio: 16 / 10;
+}
+
 footer {
   padding-block: 2.5rem 3rem;
   color: var(--ink-soft);

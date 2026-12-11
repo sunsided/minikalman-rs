@@ -1,7 +1,7 @@
 // Attitude: a quaternion error-state EKF with an NIS-gated accelerometer vs a |a| window.
 // Channels and summary: see `src/attitude.rs`.
 
-import { Scope, batch, color, knobs, num, onTheme, readout } from "./lab.js";
+import { Scope, batch, color, knobs, num, onTheme, playback, readout } from "./lab.js";
 
 const CH = { time: 0, truth: 1, gated: 4, window: 7, error: 10, gate: 12, windowUsed: 13, accel: 14, count: 16 };
 const DYNAMIC = 0.3; // m/s², as in the Rust statistics
@@ -107,7 +107,6 @@ export async function start(section) {
     canvas: document.getElementById(`at-dial-${name}`),
   }));
   const timeInput = document.getElementById("at-time");
-  const playButton = document.getElementById("at-play");
   const heading = document.getElementById("at-heading");
   const gate = (v) => 10 ** v;
 
@@ -198,26 +197,8 @@ export async function start(section) {
     );
   }
 
-  // Playback at 4× real time; never starts by itself.
-  let playing = false, lastFrame = 0;
-  function frame(now) {
-    if (!playing) return;
-    const steps = Math.max(1, Math.round(((now - lastFrame) / 1000) * 50 * 4));
-    lastFrame = now;
-    const next = Number(timeInput.value) + steps;
-    timeInput.value = String(next >= data.n ? 0 : next);
-    showTime();
-    requestAnimationFrame(frame);
-  }
-  playButton.addEventListener("click", () => {
-    playing = !playing;
-    playButton.textContent = playing ? "Pause" : "Play";
-    if (playing) {
-      lastFrame = performance.now();
-      requestAnimationFrame(frame);
-    }
-  });
-  timeInput.addEventListener("input", () => showTime());
+  // 50 samples per second, at 4× real time.
+  playback(document.getElementById("at-play"), timeInput, 50 * 4, () => showTime());
   heading.addEventListener("change", () => run(false));
   run(true);
 }

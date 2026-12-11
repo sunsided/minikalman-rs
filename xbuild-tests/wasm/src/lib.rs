@@ -5,7 +5,7 @@
 //! loaded with `WebAssembly.instantiate` alone; no `wasm-bindgen` or JS glue is
 //! required. This file holds a constant-velocity filter driven step by step from JS;
 //! [`radar`] does the same for the EKF and UKF. The lab experiments ([`outliers`],
-//! [`numerics`], [`smoothing`], [`parameters`], [`attitude`]) each simulate a whole run
+//! [`numerics`], [`smoothing`], [`parameters`], [`attitude`], [`pose`]) each simulate a whole run
 //! in one call and write it to the static buffers of [`lab`].
 //! See `www/` for the browser side and `smoke.mjs` for a Node check.
 //!
@@ -18,6 +18,7 @@ pub mod lab;
 pub mod numerics;
 pub mod outliers;
 pub mod parameters;
+pub mod pose;
 pub mod radar;
 pub mod smoothing;
 
