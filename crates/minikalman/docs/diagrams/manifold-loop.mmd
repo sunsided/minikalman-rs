@@ -1,0 +1,15 @@
+flowchart LR
+    %% One step of the manifold (error-state) Kalman filter. Style: see docs/diagrams/README.md.
+    %% The filter owns the nominal state X̂ and the error ξ with covariance P. No cycle edge.
+    prior(["estimate<br/>X̂ₖ₋₁, Pₖ₋₁"])
+    predict["predict<br/>X̂ ← f(X̂)<br/>P ← A·P·Aᵀ + Q"]
+    correct["correct<br/>y = fix(z − h(X̂))<br/>ξ ← K·y<br/>P ← P − K·H·P"]
+    inject["inject<br/>P ← G·P·Gᵀ<br/>X̂ ← X̂ ⊞ ξ, ξ ← 0"]
+    posterior(["estimate<br/>X̂ₖ, Pₖ"])
+    jac[/"error Jacobians A, H"/]
+    z[/"measurement z"/]
+    prior --> predict --> correct -- applied --> inject --> posterior
+    correct -. not applied .-> posterior
+    jac --> predict & correct
+    z --> correct
+    classDef focus fill:#fbbf24,stroke:#b45309,stroke-width:3px,color:#1c1917

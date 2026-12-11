@@ -485,9 +485,10 @@ impl<const STATES: usize, T, A, X, P, Q, PX, TempP>
         x_predicted.copy_to(x);
     }
 
+    /// Predicts the covariance only, `P ← A·P·Aᵀ + Q`.
     #[allow(non_snake_case)]
     #[doc(alias = "kalman_predict_P")]
-    fn predict_P(&mut self)
+    pub(crate) fn predict_P(&mut self)
     where
         A: StateTransitionMatrix<STATES, T>,
         P: EstimateCovarianceMatrix<STATES, T>,
@@ -504,9 +505,10 @@ impl<const STATES: usize, T, A, X, P, Q, PX, TempP>
         );
     }
 
+    /// Predicts the covariance only, with fading memory, `P ← A·P·Aᵀ/λ² + Q`.
     #[allow(non_snake_case)]
     #[doc(alias = "kalman_predict_Q")]
-    fn predict_P_tuned(&mut self, lambda: T)
+    pub(crate) fn predict_P_tuned(&mut self, lambda: T)
     where
         A: StateTransitionMatrix<STATES, T>,
         P: EstimateCovarianceMatrix<STATES, T>,

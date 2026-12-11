@@ -1,10 +1,9 @@
 //! Invariant EKF example: a planar robot pose on the Lie group SE(2), estimated from wheel
-//! odometry and position fixes with [`ExtendedKalman`](minikalman::extended::ExtendedKalman).
+//! odometry and position fixes with [`ManifoldKalman`](minikalman::manifold::ManifoldKalman).
 //!
-//! The filter state `x` is not the pose. It is a small error `ξ = (ρ, θ)` in the Lie algebra
-//! (the tangent space), and the pose itself, the *nominal state* `X̂ = (R̂, t̂)`, is kept by the
-//! caller. The true pose is `X = X̂·Exp(ξ)`, i.e. the error is expressed in the robot's body
-//! frame (Solà et al., "A micro Lie theory for state estimation in robotics",
+//! The filter estimates a small error `ξ = (ρ, θ)` in the Lie algebra (the tangent space)
+//! around the pose, the *nominal state* `X̂ = (R̂, t̂)`. The true pose is `X = X̂·Exp(ξ)`, i.e.
+//! the error is expressed in the robot's body frame (Solà et al., "A micro Lie theory for state estimation in robotics",
 //! arXiv:1812.01537, Appendix C for the SE(2) formulas used here).
 //!
 //! ## One step
@@ -12,15 +11,17 @@
 //! 1. **Predict.** The odometry increment `u = (v·Δt, 0, ω·Δt)` moves the nominal state on the
 //!    group, `X̂ ← X̂·Exp(u)`. The error then evolves as `ξ ← Ad_{Exp(u)}⁻¹·ξ` (Solà (161)),
 //!    which does not depend on the estimate at all. That matrix is written as the state
-//!    transition Jacobian, and `predict_nonlinear` keeps `ξ = 0` while it propagates `P`.
+//!    transition Jacobian, and `predict` moves the pose and propagates `P`.
 //! 2. **Correct.** A position fix `z = t + v` is a *left-invariant observation* `Y = X·d` with
 //!    `d = (0, 0, 1)` (Barrau and Bonnabel, "The Invariant Extended Kalman Filter as a Stable
 //!    Observer", IEEE TAC 2017; equation numbers from arXiv:1410.1465v4, eq. (15)). Its invariant innovation
 //!    `R̂ᵀ·(z − t̂)` (eq. (17)) is `ρ` plus noise to first order, so `H = [I₂ 0]` is constant.
-//!    `correct_nonlinear_with` computes `z − t̂`, and its `fix` closure rotates it into the body
+//!    `correct_with` computes `z − t̂`, and its `fix` closure rotates it into the body
 //!    frame.
-//! 3. **Inject.** `X̂ ← X̂·Exp(ξ)`, then `ξ ← 0`. The covariance is carried over to the new
-//!    error with the right Jacobian, `P ← J_r(ξ)·P·J_r(ξ)ᵀ` (Solà (163)).
+//! 3. **Inject.** The filter does this after each applied correction: `X̂ ← X̂·Exp(ξ)`, then
+//!    `ξ ← 0`, with the covariance carried over to the new error by the right Jacobian,
+//!    `P ← J_r(ξ)·P·J_r(ξ)ᵀ` (Solà (163)). Both formulas come from the [`Manifold`]
+//!    implementation of [`Pose`] below, which is all the filter needs to know about SE(2).
 //!
 //! ## Comparison
 //!
@@ -29,7 +30,7 @@
 //! must end within [`POSITION_TOLERANCE`] and [`HEADING_TOLERANCE`] of the truth or the
 //! example exits with a non-zero status; the conventional filter's result is only printed.
 //!
-//! The SE(2) helpers below stay in the example on purpose: the crate has no Lie-group types.
+//! The SE(2) type stays in the example on purpose: it shows how to bring your own state.
 
 #![forbid(unsafe_code)]
 
@@ -44,6 +45,7 @@ use minikalman::angles::wrap_pi;
 use minikalman::extended::builder::{
     KalmanFilterBuilder, KalmanFilterObservationType, KalmanFilterType,
 };
+use minikalman::manifold::{Manifold, ManifoldKalman, reset_covariance_block};
 use minikalman::prelude::*;
 
 /// Number of filter states: the error `(ρx, ρy, θ)` or the pose `(x, y, θ)`.
@@ -245,6 +247,20 @@ impl Pose {
     }
 }
 
+/// The pose as a filter state, with the error `ξ` in the body frame, `X = X̂·Exp(ξ)`.
+impl Manifold<NUM_STATES, f32> for Pose {
+    fn retract(&mut self, delta: &[f32; NUM_STATES]) {
+        *self = self.compose(&Pose::exp(*delta));
+    }
+
+    fn reset_covariance<P>(&self, delta: &[f32; NUM_STATES], p: &mut P)
+    where
+        P: MatrixMut<NUM_STATES, NUM_STATES, f32>,
+    {
+        reset_covariance_block(p, 0, &right_jacobian(*delta));
+    }
+}
+
 /// Returns `(sin θ/θ, (1 − cos θ)/θ)`, so that `V(θ) = [[a, −b], [b, a]]` (Solà (158)).
 ///
 /// Written as `(1 − θ·α, θ·β)` with the coefficients of [`series_coefficients`], so small
@@ -294,37 +310,19 @@ fn rotate(theta: f32, x: f32, y: f32) -> (f32, f32) {
     (c * x - s * y, s * x + c * y)
 }
 
-/// Returns `J·P·Jᵀ`.
-fn sandwich(j: &Mat3, p: &Mat3) -> Mat3 {
-    let mut out = [[0.0; 3]; 3];
-
-    for (r, row) in out.iter_mut().enumerate() {
-        for (c, value) in row.iter_mut().enumerate() {
-            *value = (0..3)
-                .flat_map(|i| (0..3).map(move |k| (i, k)))
-                .map(|(i, k)| j[r][i] * p[i][k] * j[c][k])
-                .sum();
-        }
-    }
-
-    out
-}
-
-/// The invariant (error-state) EKF: `x` holds the body-frame error `ξ`, the pose is outside.
+/// The invariant (error-state) EKF over a [`Pose`], with the error `ξ` in the body frame.
 struct InvariantFilter {
-    /// The error-state filter. `x` is zero between steps.
-    filter: Filter,
+    /// The filter of the pose and its error.
+    filter: ManifoldKalman<Pose, Filter>,
     /// The position fix, with the constant invariant Jacobian `H = [I₂ 0]`.
     fix: Fix,
-    /// The nominal pose `X̂`.
-    nominal: Pose,
 }
 
 impl InvariantFilter {
     /// Creates the filter at the initial guess with the shared prior and noise settings.
     fn new(guess: Pose) -> Self {
         let builder = KalmanFilterBuilder::<NUM_STATES, f32>::default();
-        let mut filter = builder.build();
+        let mut filter = ManifoldKalman::new(builder.build(), guess);
         let mut fix = builder.observations().build::<NUM_OBSERVATIONS>();
 
         filter.estimate_covariance_mut().apply(|p| {
@@ -343,74 +341,44 @@ impl InvariantFilter {
 
         set_position_fix(&mut fix);
 
-        Self {
-            filter,
-            fix,
-            nominal: guess,
-        }
+        Self { filter, fix }
     }
 
-    /// Moves the nominal pose by the odometry increment and propagates `P`.
+    /// Moves the pose by the odometry increment and propagates `P`.
     fn predict(&mut self, increment: [f32; 3]) {
         let step = Pose::exp(increment);
-        self.nominal = self.nominal.compose(&step);
-
         let a = step.inverse_adjoint();
         self.filter
             .state_transition_jacobian_mut()
             .apply(|mat| write_mat3(mat, &a));
 
-        // The error stays zero; only P = A·P·Aᵀ + Q matters.
-        self.filter.predict_nonlinear(|_, next| {
-            (0..NUM_STATES).for_each(|i| next.set_row(i, 0.0));
-        });
+        self.filter.predict(|pose| *pose = pose.compose(&step));
     }
 
-    /// Corrects with a world-frame position fix in meters, then injects the error.
+    /// Corrects with a world-frame position fix in meters.
     fn correct(&mut self, z: [f32; 2]) {
         self.fix.measurement_vector_mut().apply(|vec| {
             vec.set_row(0, z[0]);
             vec.set_row(1, z[1]);
         });
 
-        // Disjoint field borrows: the closures read `self.nominal` while `self.filter` and
-        // `self.fix` are borrowed mutably.
-        self.filter.correct_nonlinear_with(
+        self.filter.correct_with(
             &mut self.fix,
-            |_, h| {
-                h.set_row(0, self.nominal.x);
-                h.set_row(1, self.nominal.y);
+            |pose, h| {
+                h.set_row(0, pose.x);
+                h.set_row(1, pose.y);
             },
-            |y| {
-                let (bx, by) = rotate(-self.nominal.theta, y[0], y[1]);
+            |pose, y| {
+                let (bx, by) = rotate(-pose.theta, y[0], y[1]);
                 y[0] = bx;
                 y[1] = by;
             },
         );
-
-        self.inject();
-    }
-
-    /// Moves the error into the nominal pose, `X̂ ← X̂·Exp(ξ)`, and resets `ξ` to zero.
-    fn inject(&mut self) {
-        let x = self.filter.state_vector();
-        let xi = [x.get_row(0), x.get_row(1), x.get_row(2)];
-        self.nominal = self.nominal.compose(&Pose::exp(xi));
-
-        let j = right_jacobian(xi);
-        self.filter.estimate_covariance_mut().apply(|p| {
-            let reset = sandwich(&j, &read_mat3(p));
-            write_mat3(p, &reset);
-        });
-
-        self.filter.state_vector_mut().apply(|vec| {
-            (0..NUM_STATES).for_each(|i| vec.set_row(i, 0.0));
-        });
     }
 
     /// Returns the current pose estimate.
     fn pose(&self) -> Pose {
-        self.nominal
+        *self.filter.nominal()
     }
 }
 
@@ -532,11 +500,6 @@ fn body_process_noise() -> [f32; 3] {
         (LATERAL_NOISE_STD * DELTA_T).powi(2),
         (TURN_RATE_NOISE_STD * DELTA_T).powi(2),
     ]
-}
-
-/// Copies a 3×3 matrix out of a filter buffer.
-fn read_mat3(mat: &impl Matrix<3, 3, f32>) -> Mat3 {
-    core::array::from_fn(|r| core::array::from_fn(|c| mat.get_at(r, c)))
 }
 
 /// Copies a 3×3 matrix into a filter buffer.

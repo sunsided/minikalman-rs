@@ -5,6 +5,16 @@ This project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## Unreleased
 
+### Added
+
+- Added the `manifold` module with `ManifoldKalman`, an error-state extended Kalman filter whose
+  state can be a heading, an attitude or a pose. The filter owns the nominal state, moves the error
+  into it after every applied correction, and resets the covariance. Implement the `Manifold` trait
+  (one required method) to use your own state type; `[T; N]` implements it as a vector space. It
+  works in fixed point and on every storage the extended filter supports. The `se2-iekf` example now
+  uses it.
+- Added `manifold::reset_covariance_block` for resetting one curved block of a larger covariance.
+
 ## [0.9.1] - 2026-11-24
 
 [0.9.1]: https://github.com/sunsided/minikalman-rs/releases/tag/v0.9.1

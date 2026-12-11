@@ -483,6 +483,7 @@ pub mod buffers;
 mod controls;
 mod filter_macro;
 mod kalman;
+pub mod manifold;
 pub mod matrix;
 pub mod models;
 #[cfg_attr(docsrs, doc(cfg(feature = "derive")))]
@@ -651,8 +652,12 @@ pub mod square_root {
 /// Invariant Extended Kalman Filter as a Stable Observer", IEEE TAC 62(4), 2017,
 /// [arXiv:1410.1465](https://arxiv.org/abs/1410.1465)) avoid this: the caller keeps the
 /// *nominal state* `X̂` on the group, and the filter estimates only a small error `ξ` in the
-/// Lie algebra, with `X = X̂·Exp(ξ)` (or `Exp(ξ)·X̂`). [`ExtendedKalman`](extended::ExtendedKalman)
-/// runs this without a Lie-group library, with `ξ` as its state `x`:
+/// Lie algebra, with `X = X̂·Exp(ξ)` (or `Exp(ξ)·X̂`).
+///
+/// **Use [`ManifoldKalman`](manifold::ManifoldKalman) for this.** It owns `X̂`, which can be any
+/// type that implements [`Manifold`](manifold::Manifold), and runs the steps below itself. They
+/// describe what it does on top of [`ExtendedKalman`](extended::ExtendedKalman), and how to do
+/// the same by hand if the nominal state has to stay outside the filter, with `ξ` as `x`:
 #[doc = diagram!("extended-error-state.mmd", "nominal", "inject")]
 /// 1. **Predict.** Move `X̂` on the group in caller code, write the Jacobian of the error
 ///    dynamics with [`state_transition_jacobian_mut`](extended::ExtendedKalman::state_transition_jacobian_mut),
@@ -684,8 +689,8 @@ pub mod square_root {
 /// correction is still first order. Without that structure the error-state EKF still keeps
 /// the state on the group, but `A` and `H` depend on `X̂` as in any EKF.
 ///
-/// The `se2-iekf` example (`examples/se2_iekf.rs`) runs this on SE(2) with odometry and
-/// position fixes, next to a plain EKF on `(x, y, θ)` started with the same 170° heading
+/// The `se2-iekf` example (`examples/se2_iekf.rs`) runs `ManifoldKalman` on its own SE(2) pose
+/// type with odometry and position fixes, next to a plain EKF on `(x, y, θ)` started with the same 170° heading
 /// error. Both converge there; with the default seed the invariant filter keeps its heading
 /// within 5° after about 21 s, the plain EKF after about 46 s.
 ///
