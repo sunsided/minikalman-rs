@@ -5,10 +5,10 @@ use crate::matrix::{MatrixMut, Trigonometry};
 
 /// Rotation angle in radians below which series replace the trigonometric functions.
 ///
-/// The first omitted terms are below `1e-17` there for sine and cosine, and `2e-14` for the
-/// arctangent. Gyro
-/// increments and corrections are almost always this small, which matters on a microcontroller:
-/// `libm` computes the `f32` sine in software `f64`.
+/// The first omitted terms are below `1e-17` there for sine and cosine. For the arctangent it is
+/// `t⁹/9` with `t ≈ α/2`, below `2e-14` relative to the angle. Gyro increments and corrections
+/// are almost always this small, which matters on a microcontroller: `libm` computes the `f32`
+/// sine in software `f64`.
 const SERIES_ANGLE: f64 = 0.05;
 
 /// A 3-D rotation or attitude on SO(3), stored as a unit quaternion.
@@ -132,7 +132,7 @@ where
         let squared = dot(&v, &v);
         let two = constant::<T>(2.0);
 
-        // 2·atan(t)/|v| with t = |v|/w ≈ α/2; the first omitted term is below 2e-14.
+        // 2·atan(t)/|v| with t = |v|/w ≈ α/2; the first omitted term, t⁹/9, is below 2e-14·t.
         if squared < constant(SERIES_ANGLE * SERIES_ANGLE / 4.0) {
             let arctangent = series(squared / (w * w), [1.0, -1.0 / 3.0, 1.0 / 5.0, -1.0 / 7.0]);
             return scaled(v, two / w * arctangent);
