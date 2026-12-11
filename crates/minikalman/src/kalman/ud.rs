@@ -310,6 +310,10 @@ where
     /// `D⁻[k]` is a sum of non-negative terms; it is clamped at zero against rounding, and a
     /// zero `D⁻[k]` (e.g. for `P = 0` and `Q = 0`) gives a unit column `k` of `U⁻` instead of
     /// a division by zero. Costs `O(STATES³)` multiplications and `STATES` divisions.
+    ///
+    /// The inputs are not checked: a `NaN` or an infinity in `A` or `Q` destroys the estimate for good,
+    /// and later corrections are rejected. Check values that come from a computation, such as a
+    /// measured time step, before you write them.
     #[allow(non_snake_case)]
     pub fn predict(&mut self) {
         let A = self.A.as_matrix();

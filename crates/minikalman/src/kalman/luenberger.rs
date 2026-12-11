@@ -440,6 +440,9 @@ where
     /// Every step starts with it; it is the whole step when no measurement arrives. Apply
     /// control inputs through the returned [`TimeUpdate`], e.g.
     /// `observer.predict().control(&mut throttle);`. Costs `STATES²` multiply-adds.
+    ///
+    /// The result is not checked: a `NaN` or an infinity in `A` or in a measurement stays in the
+    /// estimate for good.
     pub fn predict(&mut self) -> TimeUpdate<'_, Self> {
         self.propagate();
         self.finish_prediction()
@@ -506,6 +509,9 @@ where
     /// since the last prediction; without any, this is the pure model step `x̂ ← A·x̂`. Apply
     /// `B·uₖ` through the returned [`TimeUpdate`]. Costs `STATES²` multiply-adds and
     /// `STATES` additions.
+    ///
+    /// The result is not checked: a `NaN` or an infinity in `A` or in a measurement stays in the
+    /// estimate for good.
     pub fn predict(&mut self) -> TimeUpdate<'_, Self> {
         self.propagate();
         let pending = self.form.0.as_matrix_mut();

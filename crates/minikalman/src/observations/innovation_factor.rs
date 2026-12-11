@@ -313,7 +313,7 @@ where
 
 /// Returns `true` if `x` is neither `NaN` nor infinite; always `true` for fixed-point types.
 #[allow(clippy::eq_op)]
-fn is_finite<T>(x: T) -> bool
+pub(crate) fn is_finite<T>(x: T) -> bool
 where
     T: MatrixDataType,
 {

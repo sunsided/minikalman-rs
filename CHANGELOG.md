@@ -23,6 +23,9 @@ This project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   model twice per state plus once, and in `f32` it is good to about four digits. The model can return any
   type with the new `LocalDifference` trait, so a measured heading (`So2`) wraps correctly.
 - Added `manifold::reset_covariance_block` for resetting one curved block of a larger covariance.
+- Added `try_predict_nonlinear` to the extended and the unscented filter and `try_predict` to
+  `ManifoldKalman`. They return `false` and keep the previous estimate if the model produced a `NaN`
+  or an infinity. The existing predictions are unchanged and still do not check.
 
 ## [0.9.1] - 2026-11-24
 

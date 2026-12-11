@@ -319,6 +319,10 @@ impl<const STATES: usize, T, A, X, P, Q, PX, TempP>
     /// Callers need to use the [`state_transition_jacobian_mut`](Self::state_transition_jacobian_mut) (or external
     /// access to the state transition matrix) to linearize it around the current state.
     ///
+    /// The result is not checked: a `NaN` or an infinity from `state_transition`, `A` or `Q`
+    /// destroys the estimate. Use [`try_predict_nonlinear`](Self::try_predict_nonlinear) if
+    /// your model can produce one.
+    ///
     /// ## Arguments
     /// * `state_transition` - An immutable closure that takes the current state and returns the next state.
     ///
@@ -422,6 +426,72 @@ impl<const STATES: usize, T, A, X, P, Q, PX, TempP>
         // Predict next covariance using system dynamics and control
         // P = A*P*Aᵀ + Q
         self.predict_P();
+    }
+
+    /// Predicts like [`predict_nonlinear`](Self::predict_nonlinear), unless the model produced a
+    /// `NaN` or an infinity.
+    ///
+    /// Returns `false`, leaving the state and the covariance unchanged, if the predicted state,
+    /// the Jacobian `A` or the process noise `Q` has an entry that is not finite. The estimate
+    /// then still describes the previous time step, so predict over the whole gap next time or
+    /// raise `P`.
+    ///
+    /// An overflow inside `A·P·Aᵀ + Q` of finite values is not detected. The check costs one
+    /// subtraction and one comparison per entry. Fixed-point types have no such values, so this
+    /// always returns `true` for them.
+    ///
+    /// ## Arguments
+    /// * `state_transition` - Takes the current state and writes the next state.
+    ///
+    /// ## Example
+    /// ```
+    /// # #[cfg(any(feature = "std", feature = "libm", feature = "micromath"))] {
+    /// use minikalman::extended::FilterStorage;
+    /// use minikalman::prelude::*;
+    ///
+    /// let mut storage = FilterStorage::<1, f32>::new(0.0);
+    /// let mut filter = storage.build();
+    /// filter.state_vector_mut().set_row(0, 2.0);
+    /// filter.state_transition_jacobian_mut().make_identity();
+    ///
+    /// // A sensor that feeds the model reports zero.
+    /// let divisor = 0.0;
+    /// let predicted = filter.try_predict_nonlinear(|x, next| next.set_row(0, x.get_row(0) / divisor));
+    ///
+    /// assert!(!predicted);
+    /// assert_eq!(filter.state_vector().get_row(0), 2.0);
+    /// # }
+    /// ```
+    #[must_use = "the state did not advance if this returns `false`"]
+    pub fn try_predict_nonlinear<F>(&mut self, mut state_transition: F) -> bool
+    where
+        X: StateVectorMut<STATES, T>,
+        A: StateTransitionMatrix<STATES, T>,
+        PX: PredictedStateEstimateVector<STATES, T>,
+        P: EstimateCovarianceMatrix<STATES, T>,
+        Q: DirectProcessNoiseCovarianceMatrix<STATES, T>,
+        TempP: TemporaryStateMatrix<STATES, T>,
+        T: MatrixDataType,
+        F: FnMut(&X, &mut PX),
+    {
+        state_transition(&self.x, &mut self.predicted_x);
+        if !all_finite(self.predicted_x.as_matrix()) || !self.is_linearization_finite() {
+            return false;
+        }
+
+        self.predicted_x.as_matrix().copy_to(self.x.as_matrix_mut());
+        self.predict_P();
+        true
+    }
+
+    /// Returns `true` if neither `A` nor `Q` has a `NaN` or infinite entry.
+    pub(crate) fn is_linearization_finite(&self) -> bool
+    where
+        A: StateTransitionMatrix<STATES, T>,
+        Q: DirectProcessNoiseCovarianceMatrix<STATES, T>,
+        T: MatrixDataType,
+    {
+        all_finite(self.A.as_matrix()) && all_finite(self.Q.as_matrix())
     }
 
     /// Nonlinear state transformation with a state estimation covariance tuning factor.
