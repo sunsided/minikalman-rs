@@ -897,6 +897,10 @@ pub mod chi2 {
     pub const NEES2: [f64; 2] = [
         1.3488296588080928, 2.8163601953855335,
     ];
+    /// Bounds of the NEES of 3 states averaged over the runs at one step: `chi2(300)/100` at `α/4` (Bonferroni).
+    pub const NEES3: [f64; 2] = [
+        2.1845091404071773, 3.980782637622427,
+    ];
     /// Bounds of the NEES of 4 states averaged over the runs at one step: `chi2(400)/100` at `α/4` (Bonferroni).
     pub const NEES4: [f64; 2] = [
         3.045902248244523, 5.119440452007318,
@@ -908,5 +912,9 @@ pub mod chi2 {
     /// Bounds of the NIS of 2 measurement(s) averaged over all runs and steps: `chi2(10000)/5000`.
     pub const NIS2: [f64; 2] = [
         1.90823817149919, 2.094382431525321,
+    ];
+    /// Bounds of the NIS of 3 measurement(s) averaged over all runs and steps: `chi2(15000)/5000`.
+    pub const NIS3: [f64; 2] = [
+        2.887321509329644, 3.1152991207915153,
     ];
 }

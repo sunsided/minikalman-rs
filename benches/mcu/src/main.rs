@@ -725,6 +725,11 @@ fn main() -> ! {
     {
         nav_bench::attitude();
         nav_bench::gnss_ins();
+        #[cfg(feature = "manifold")]
+        {
+            nav_bench::manifold::attitude();
+            nav_bench::manifold::gnss_ins();
+        }
     }
     #[cfg(all(feature = "companion", feature = "f32"))]
     {

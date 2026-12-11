@@ -42,3 +42,7 @@ sqrt-check = ["f32"]
 # Measures `predict_companion` against the dense `predict` (#195). Needs a minikalman with
 # `predict_companion`, so run.sh enables it on the head side only (HEAD_FEATURES=companion).
 companion = []
+# Adds the navigation workloads on `ManifoldKalman` and `So3` to `nav`/`nav-libm` (#214). Needs a
+# minikalman with the `manifold` module, so it is for the head side only too
+# (HEAD_FEATURES=manifold).
+manifold = []

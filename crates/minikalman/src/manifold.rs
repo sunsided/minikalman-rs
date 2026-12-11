@@ -10,8 +10,7 @@
 //! ## Bring your own state
 //!
 //! Any type works as the nominal state once it implements [`Manifold`], which has a single
-//! required method: how to apply an error to the state. Plain arrays `[T; N]` implement it as
-//! vector addition. A heading takes a few lines:
+//! required method: how to apply an error to the state. A heading takes a few lines:
 //!
 //! ```
 //! # #[cfg(any(feature = "std", feature = "libm", feature = "micromath"))] {
@@ -56,6 +55,57 @@
 //! # }
 //! ```
 //!
+//! ## Defaults
+//!
+//! The module ships implementations for the common cases. They use nothing that your own type
+//! could not use, so replace them when you need another representation or error convention.
+//!
+//! | Type | State | Error | Covariance reset |
+//! |---|---|---|---|
+//! | `[T; N]` | vector | vector | none needed |
+//! | [`So2`] | planar heading | angle | none needed |
+//! | [`So3`] | 3-D attitude, unit quaternion | rotation vector, body frame | first order |
+//!
+//! Most filters need a combination, such as an attitude and a gyro bias. Put the parts into a
+//! struct and hand each its share of the error. Only the curved parts need a covariance reset:
+//!
+//! ```
+//! # #[cfg(any(feature = "std", feature = "libm", feature = "micromath"))] {
+//! use minikalman::manifold::{Manifold, So3, reset_covariance_block};
+//! use minikalman::prelude::*;
+//!
+//! /// An attitude and the bias of the gyro that propagates it, with the error `(δθ, δb)`.
+//! struct Imu {
+//!     /// Body to world.
+//!     attitude: So3<f32>,
+//!     /// In rad/s.
+//!     bias: [f32; 3],
+//! }
+//!
+//! impl Manifold<6, f32> for Imu {
+//!     fn retract(&mut self, &[x, y, z, bx, by, bz]: &[f32; 6]) {
+//!         self.attitude.retract(&[x, y, z]);
+//!         self.bias.retract(&[bx, by, bz]);
+//!     }
+//!
+//!     fn reset_covariance<P>(&self, &[x, y, z, ..]: &[f32; 6], p: &mut P)
+//!     where
+//!         P: MatrixMut<6, 6, f32>,
+//!     {
+//!         reset_covariance_block(p, 0, &So3::reset_jacobian([x, y, z]));
+//!     }
+//! }
+//!
+//! let mut imu = Imu { attitude: So3::identity(), bias: [0.0; 3] };
+//! imu.retract(&[0.0, 0.0, 0.1, 0.01, 0.0, 0.0]);
+//!
+//! assert!((imu.attitude.log()[2] - 0.1).abs() < 1e-2);
+//! assert_eq!(imu.bias, [0.01, 0.0, 0.0]);
+//! # }
+//! ```
+//!
+//! The `attitude-eskf` example runs this state as a complete filter.
+//!
 //! ## Jacobians
 //!
 //! `A` and `H` are derivatives with respect to the error `ξ`, not to the entries of `X̂`, and
@@ -69,8 +119,12 @@ use core::ops::AddAssign;
 use crate::matrix::{MatrixDataType, MatrixMut};
 
 mod filter;
+mod so2;
+mod so3;
 
 pub use filter::ManifoldKalman;
+pub use so2::So2;
+pub use so3::So3;
 
 /// A state whose errors are vectors of `DOF` entries, although the state itself need not be one.
 ///
@@ -204,9 +258,9 @@ fn reset_diagonal_block<const N: usize, const K: usize, T, P>(
 /// Returns the dot product of two `K`-vectors.
 #[inline(always)]
 fn dot<const K: usize, T: MatrixDataType>(a: &[T; K], b: &[T; K]) -> T {
-    let mut total = T::additive_identity();
-    for (a, b) in a.iter().zip(b) {
-        total += *a * *b;
+    let mut total = a[0] * b[0];
+    for k in 1..K {
+        total += a[k] * b[k];
     }
 
     total

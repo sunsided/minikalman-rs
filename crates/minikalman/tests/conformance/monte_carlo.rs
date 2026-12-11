@@ -9,6 +9,10 @@ use rand::SeedableRng;
 use rand::rngs::StdRng;
 use rand_distr::{Distribution, StandardNormal};
 
+use minikalman::extended::builder::{
+    KalmanFilterBuilder, KalmanFilterObservationType, KalmanFilterType,
+};
+use minikalman::manifold::{Manifold, ManifoldKalman, So3};
 use minikalman::prelude::*;
 
 use crate::reference::{chi2, cv, pendulum, radar};
@@ -209,4 +213,89 @@ pub fn unscented_pendulum(seed: u64) -> Metrics {
     }
 
     acc.finish()
+}
+
+/// Covariance of the initial attitude error in rad², row-major: 0.1 rad per axis.
+const ATTITUDE_P0: [f64; 9] = [0.01, 0.0, 0.0, 0.0, 0.01, 0.0, 0.0, 0.0, 0.01];
+
+/// Covariance of the attitude process noise per step in rad², row-major and correlated.
+const ATTITUDE_Q: [f64; 9] = [2e-4, 5e-5, 0.0, 5e-5, 1e-4, 0.0, 0.0, 0.0, 3e-4];
+
+/// Covariance of the noise of a measured unit vector, row-major.
+const ATTITUDE_R: [f64; 9] = [4e-4, 0.0, 0.0, 0.0, 4e-4, 0.0, 0.0, 0.0, 4e-4];
+
+/// The commanded rotation per step in radians, body frame.
+const ATTITUDE_STEP: [f64; 3] = [0.05, -0.03, 0.08];
+
+/// World-frame unit vectors seen from the body, one per step in turn, such as gravity and the
+/// magnetic field. Either one alone leaves the rotation about itself unobserved.
+const ATTITUDE_DIRECTIONS: [[f64; 3]; 2] = [[0.0, 0.0, 1.0], [0.6, 0.0, -0.8]];
+
+/// The manifold filter on an attitude, observed through world-frame directions.
+///
+/// The truth draws its noise in the tangent space, as the filter assumes. The only
+/// approximations are the filter's own: the linearized `h` and the first-order reset of `P`.
+pub fn manifold_attitude(seed: u64) -> Metrics {
+    let mut acc = Accumulator::new(&[0, 1, 2]);
+    for run in 0..chi2::RUNS {
+        let mut rng = Gaussian::new(seed, run);
+        let (mut filter, mut measurement) = attitude_filter();
+        let mut truth = So3::identity();
+        perturb(&mut truth, &mut rng, &ATTITUDE_P0);
+        for k in 0..chi2::STEPS {
+            truth.retract(&ATTITUDE_STEP);
+            perturb(&mut truth, &mut rng, &ATTITUDE_Q);
+            let direction = ATTITUDE_DIRECTIONS[k % ATTITUDE_DIRECTIONS.len()];
+            let z = add(&truth.inverse_rotate(direction), &rng.noise(&ATTITUDE_R, 3));
+
+            filter.predict(|attitude| attitude.retract(&ATTITUDE_STEP));
+            let jacobian = So3::skew(filter.nominal().inverse_rotate(direction)).concat();
+            measurement
+                .observation_jacobian_matrix_mut()
+                .apply(|h| load(h, &jacobian));
+            measurement.measurement_vector_mut().apply(|v| load(v, &z));
+            let status = filter.correct(&mut measurement, |attitude, h| {
+                let predicted = attitude.inverse_rotate(direction);
+                (0..3).for_each(|i| h.set_row(i, predicted[i]));
+            });
+            assert_applied(status, run, k);
+
+            let error = filter.nominal().inverse().compose(&truth).log();
+            let p = read(filter.estimate_covariance());
+            acc.record(k, &error, &[0.0; 3], &p, measurement.nis());
+        }
+    }
+
+    acc.finish()
+}
+
+/// Builds the attitude filter at the identity with its model, and its 3-vector observation.
+fn attitude_filter() -> (
+    ManifoldKalman<So3<f64>, KalmanFilterType<3, f64>>,
+    KalmanFilterObservationType<3, 3, f64>,
+) {
+    let builder = KalmanFilterBuilder::<3, f64>::default();
+    let mut filter = ManifoldKalman::new(builder.build(), So3::identity());
+    let mut measurement = builder.observations().build::<3>();
+    let transition: Vec<f64> = So3::exp(ATTITUDE_STEP).inverse().matrix().concat();
+    filter
+        .state_transition_jacobian_mut()
+        .apply(|a| load(a, &transition));
+    filter
+        .estimate_covariance_mut()
+        .apply(|p| load(p, &ATTITUDE_P0));
+    filter
+        .direct_process_noise_mut()
+        .apply(|q| load(q, &ATTITUDE_Q));
+    measurement
+        .measurement_noise_covariance_mut()
+        .apply(|r| load(r, &ATTITUDE_R));
+
+    (filter, measurement)
+}
+
+/// Moves `attitude` by a body-frame error drawn from `N(0, cov)`.
+fn perturb(attitude: &mut So3<f64>, rng: &mut Gaussian, cov: &[f64]) {
+    let error = rng.noise(cov, 3);
+    attitude.retract(&[error[0], error[1], error[2]]);
 }

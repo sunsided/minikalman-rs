@@ -85,7 +85,7 @@ from the snapshot in the [time budget](#time-budget); produce your own (see
 ## Navigation workloads
 
 Two error-state filters of the shapes flight controllers run, in `src/nav_bench.rs`, with the
-model (quaternion helpers and the 3×3 blocks of `examples/attitude_eskf.rs`, placed at an
+model (quaternion helpers and 3×3 blocks, the same equations as `examples/attitude_eskf.rs`, at an
 offset) in `src/nav.rs`, which holds no benchmark code; the GNSS/INS example
 ([`examples/gnss_ins.rs`](../../crates/minikalman/examples/gnss_ins.rs), #186) includes it,
 so a change to the model changes both:
@@ -107,6 +107,12 @@ The rows split one step into its parts:
 - `reset`: injecting `δx` into the nominal state and `P ← G·P·Gᵀ`, after every correction;
 - `step` (attitude): `predict_glue` + `predict` + `correct_accel` + `reset`, one 400 Hz
   cycle; `imu_step` (INS): `predict_glue` + `predict`.
+
+With the firmware feature `manifold` (`HEAD_FEATURES=manifold`), three more rows run the same
+model on the crate's own `ManifoldKalman` and `So3` (`src/nav_bench/manifold.rs`). The filter
+injects the error itself, so compare `manifold_step` with `step`, `manifold_imu_step` with
+`imu_step`, and `manifold_correct_gnss` with `correct_gnss` plus `reset`. The results are
+[below](#hand-written-against-manifoldkalman).
 
 The simulated truth rotates at about 1 rad/s and, for the INS, moves at constant velocity;
 the filters start at the truth, and after the measured steps the firmware checks (outside
@@ -176,6 +182,20 @@ So on a Cortex-M4F the 12-state GNSS/INS filter at 400 Hz uses a small part of t
 float) the 6-state attitude filter needs about 200 k instructions per cycle, so 400 Hz is out
 of reach at 48 MHz and marginal at 133 MHz; the GNSS/INS filter fits only at a lower IMU rate.
 
+### Hand-written against `ManifoldKalman`
+
+Mean instructions per call, all from one run with `HEAD_FEATURES=manifold` (#214). The extra code
+moves the other rows slightly, so the hand-written columns differ from the table above:
+
+| operation | M4F `"s"` | M4F `3` | M0+ `"s"` | M0+ `3` |
+|---|---:|---:|---:|---:|
+| attitude step, by hand | 15 052 | 4 120 | 215 788 | 199 931 |
+| attitude step, `ManifoldKalman` | 15 124 (+0.5 %) | 4 061 (−1.4 %) | 208 596 (−3.3 %) | 194 500 (−2.7 %) |
+| INS IMU step, by hand | 29 705 | 10 527 | 373 793 | 362 202 |
+| INS IMU step, `ManifoldKalman` | 29 517 (−0.6 %) | 10 468 (−0.6 %) | 373 890 (+0.0 %) | 362 580 (+0.1 %) |
+| INS GNSS update and reset, by hand | 43 959 | 12 957 | 680 879 | 640 355 |
+| INS GNSS update, `ManifoldKalman` | 44 505 (+1.2 %) | 13 038 (+0.6 %) | 663 329 (−2.6 %) | 626 694 (−2.1 %) |
+
 ## Reproducing
 
 Requirements: Renode on `PATH` (tested with 1.17.0), a stable Rust toolchain with
@@ -189,6 +209,7 @@ BASE=origin/main HEAD_FEATURES=companion benches/mcu/run.sh   # plus the head-on
 TARGETS=thumbv7em-none-eabihf PROFILES=release TYPES=f32 benches/mcu/run.sh   # one binary
 TARGETS=thumbv7em-none-eabihf TYPES=sqrt-check benches/mcu/run.sh   # f32 sqrt == libm::sqrtf?
 TYPES="nav nav-libm" benches/mcu/run.sh             # only the navigation workloads
+TYPES=nav HEAD_FEATURES=manifold benches/mcu/run.sh  # plus the same on ManifoldKalman
 task bench:mcu
 ```
 

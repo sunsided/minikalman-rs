@@ -11,8 +11,8 @@
 //! An attitude is a rotation, not a vector. A quaternion has four entries for three degrees
 //! of freedom and must stay unit length, so `x̂ ← x̂ + K·y` on its entries leaves the sphere,
 //! and its 4×4 covariance is singular. Euler angles have three entries but wrap and lock
-//! near ±90° pitch. The error-state filter avoids both. The caller keeps the *nominal*
-//! attitude `q̂` (a unit quaternion) and gyro bias `b̂`. The Kalman filter estimates only a
+//! near ±90° pitch. The error-state filter avoids both. [`ManifoldKalman`] keeps the *nominal*
+//! attitude `q̂` (a unit quaternion, [`So3`]) and gyro bias `b̂` and estimates only a
 //! small error `δx = (δθ, δb)`, six numbers in a vector space, with
 //!
 //! ```text
@@ -22,8 +22,7 @@
 //! `δθ` is a rotation vector in the body frame, the local angular error of Solà,
 //! "Quaternion kinematics for the error-state Kalman filter" (arXiv:1711.02508). Because `δθ` is small, its
 //! first-order models are accurate, and `P` is a regular 6×6 covariance. This is the same
-//! nominal + error split as the `se2-iekf` example and the crate docs' "Filtering on
-//! manifolds" recipe.
+//! nominal + error split as in the `se2-iekf` example.
 //!
 //! ## One step
 //!
@@ -39,7 +38,7 @@
 //!
 //!    with `Q = diag(σ_g²·Δt·I, σ_b²·Δt·I)` for the gyro noise density `σ_g` and the bias
 //!    random walk `σ_b`. `F` and `Q` depend on `Δt`, so both are written on every step.
-//!    `predict_nonlinear` keeps `δx = 0`; only `P ← F·P·Fᵀ + Q` matters.
+//!    `predict` moves `q̂` and propagates `P ← F·P·Fᵀ + Q`.
 //! 2. **Correct tilt (accelerometer).** At rest, the accelerometer measures gravity in the
 //!    body frame, `f = Rᵀ·g` with `g = (0, 0, 9.81) m/s²`. With `R = R̂·Exp(δθ)`,
 //!    `Rᵀ ≈ (I − [δθ]×)·R̂ᵀ`, so `f ≈ f̂ + [f̂]×·δθ` with the prediction `f̂ = R̂ᵀ·g`:
@@ -54,9 +53,10 @@
 //!    heading, a dual-antenna GNSS, a vision system). Its derivative with respect to a
 //!    world-frame rotation `φ` is `h = (−R₀₀·R₂₀/c, −R₁₀·R₂₀/c, 1)` with `c = R₀₀² + R₁₀²`, and
 //!    `φ = R̂·δθ`, so `H = [h·R̂  0]` (1×6). The innovation is wrapped to `(−π, π]`.
-//! 4. **Reset.** After each correction, `q̂ ← q̂ ⊗ Exp(δθ)`, `b̂ ← b̂ + δb`, `δx ← 0`, and
+//! 4. **Reset.** After each applied correction, the filter sets `q̂ ← q̂ ⊗ Exp(δθ)`, `b̂ ← b̂ + δb`, `δx ← 0`, and
 //!    `P ← G·P·Gᵀ` with `G = diag(I − ½[δθ]×, I)` (Solà's reset Jacobian), which moves `P` to
-//!    the new, zero error. `G ≈ I` for small `δθ`.
+//!    the new, zero error. `G ≈ I` for small `δθ`. Both come from the [`Manifold`]
+//!    implementation of [`Imu`].
 //!
 //! ## Why a gate beats a ±10 % |a| window
 //!
@@ -114,10 +114,8 @@
 //! is a clean external yaw), gyro scale errors and the yaw singularity at ±90° pitch (see
 //! [`yaw_jacobian`]).
 //!
-//! The quaternion and 3×3 helpers stay in the example on purpose: the crate has no Lie-group
-//! types and needs no new dependency. The model is written as free functions over 3×3 blocks
-//! ([`attitude_transition`], [`gravity_jacobian`], [`yaw_jacobian`], [`reset_jacobian`]) so
-//! a larger error state (position, velocity, attitude, bias) can place the same blocks at
+//! The model is written as free functions over 3×3 blocks
+//! ([`attitude_transition`], [`gravity_jacobian`], [`yaw_jacobian`]) so a larger error state (position, velocity, attitude, bias) can place the same blocks at
 //! another offset.
 
 #![forbid(unsafe_code)]
@@ -133,6 +131,7 @@ use minikalman::angles::wrap_pi;
 use minikalman::extended::{
     BorrowedKalman, BorrowedObservation, FilterStorage, ObservationStorage,
 };
+use minikalman::manifold::{Manifold, ManifoldKalman, So3, reset_covariance_block};
 use minikalman::prelude::*;
 
 /// Number of error states: the attitude error `δθ` (3) and the gyro bias error `δb` (3).
@@ -260,7 +259,7 @@ const SEED: u64 = 184;
 
 /// Runs the self-checks, the simulation, and checks the gated filter against the bounds.
 fn main() -> ExitCode {
-    check_helpers();
+    check_jacobians();
     report_sizes();
 
     let mut sim = Simulation::new(SEED);
@@ -320,10 +319,10 @@ fn within_window(f: Vec3) -> bool {
 ///
 /// Starting the filter close to the truth keeps `δθ` small, which every first-order step
 /// (`F`, `H`, the reset `G`, the gate) relies on.
-fn initial_attitude(f: Vec3, yaw: f32) -> Quat {
+fn initial_attitude(f: Vec3, yaw: f32) -> So3<f32> {
     let roll = f[1].atan2(f[2]);
     let pitch = (-f[0]).atan2(f[1].hypot(f[2]));
-    Quat::from_euler([roll, pitch, yaw])
+    from_euler([roll, pitch, yaw])
 }
 
 /// Prints the size of the filter storage, which is all the filter needs besides the nominal state.
@@ -340,7 +339,7 @@ fn report_sizes() {
     println!(
         "  Storage total              {:5} bytes, plus {} bytes of nominal quaternion and bias",
         size_of::<Storage>(),
-        size_of::<Quat>() + size_of::<Vec3>(),
+        size_of::<Imu>(),
     );
 }
 
@@ -365,8 +364,9 @@ impl Storage {
     }
 
     /// Wires the filter at `attitude` with the prior, the noise and the given tilt gate.
-    fn build(&mut self, attitude: Quat, accel_gate: Option<f32>) -> Eskf<'_> {
-        let mut filter = self.filter.build();
+    fn build(&mut self, attitude: So3<f32>, accel_gate: Option<f32>) -> Eskf<'_> {
+        let bias = [0.0; 3];
+        let mut filter = ManifoldKalman::new(self.filter.build(), Imu { attitude, bias });
         let mut accel = self.accel.build();
         let mut yaw = self.yaw.build();
 
@@ -389,8 +389,6 @@ impl Storage {
             filter,
             accel,
             yaw,
-            attitude,
-            bias: [0.0; 3],
             hold_off: 0,
         }
     }
@@ -401,8 +399,8 @@ impl Storage {
 /// The uncertainty is about the *world* vertical, so it is `R̂ᵀ·diag(σ_t², σ_t², σ_ψ²)·R̂` in the
 /// body frame of `δθ`. A diagonal body-frame prior puts the heading variance on the body z axis,
 /// which is tilted, so the accelerometer would see part of it and move the heading.
-fn attitude_prior(attitude: &Quat) -> Mat3 {
-    let r = attitude.rotation().0;
+fn attitude_prior(attitude: &So3<f32>) -> Mat3 {
+    let r = attitude.matrix();
     let variance = [PRIOR_TILT_STD, PRIOR_TILT_STD, PRIOR_YAW_STD].map(|s| s * s);
 
     core::array::from_fn(|i| {
@@ -410,18 +408,36 @@ fn attitude_prior(attitude: &Quat) -> Mat3 {
     })
 }
 
-/// The error-state filter: `δx = (δθ, δb)` in the Kalman filter, `q̂` and `b̂` outside.
+/// The nominal state, with the error `δx = (δθ, δb)`.
+struct Imu {
+    /// The nominal attitude `q̂`, body to world.
+    attitude: So3<f32>,
+    /// The nominal gyro bias `b̂` in rad/s.
+    bias: Vec3,
+}
+
+impl Manifold<STATES, f32> for Imu {
+    fn retract(&mut self, &[x, y, z, bx, by, bz]: &[f32; STATES]) {
+        self.attitude.retract(&[x, y, z]);
+        self.bias.retract(&[bx, by, bz]);
+    }
+
+    fn reset_covariance<P>(&self, &[x, y, z, ..]: &[f32; STATES], p: &mut P)
+    where
+        P: MatrixMut<STATES, STATES, f32>,
+    {
+        reset_covariance_block(p, 0, &So3::reset_jacobian([x, y, z]));
+    }
+}
+
+/// The attitude filter with its two observations.
 struct Eskf<'a> {
-    /// The error-state filter. `δx` is zero between steps.
-    filter: BorrowedKalman<'a, STATES, f32>,
+    /// The filter of the nominal state and its error.
+    filter: ManifoldKalman<Imu, BorrowedKalman<'a, STATES, f32>>,
     /// The accelerometer tilt update.
     accel: BorrowedObservation<'a, STATES, ACCEL_OBSERVATIONS, f32>,
     /// The external yaw update.
     yaw: BorrowedObservation<'a, STATES, YAW_OBSERVATIONS, f32>,
-    /// The nominal attitude `q̂`, body to world.
-    attitude: Quat,
-    /// The nominal gyro bias `b̂` in rad/s.
-    bias: Vec3,
     /// Accelerometer samples still to skip after the last gated one.
     hold_off: u32,
 }
@@ -429,8 +445,8 @@ struct Eskf<'a> {
 impl Eskf<'_> {
     /// Integrates one gyro sample over `dt` seconds and propagates `P`.
     fn predict(&mut self, gyro: Vec3, dt: f32) {
-        let u: Vec3 = core::array::from_fn(|i| (gyro[i] - self.bias[i]) * dt);
-        self.attitude = self.attitude.mul(&Quat::exp(u)).normalized();
+        let bias = self.filter.nominal().bias;
+        let u: Vec3 = core::array::from_fn(|i| (gyro[i] - bias[i]) * dt);
 
         let rotation = attitude_transition(u);
         self.filter.state_transition_jacobian_mut().apply(|f| {
@@ -448,13 +464,10 @@ impl Eskf<'_> {
             });
         });
 
-        // The error stays zero; only P = F·P·Fᵀ + Q matters.
-        self.filter.predict_nonlinear(|_, next| {
-            (0..STATES).for_each(|i| next.set_row(i, 0.0));
-        });
+        self.filter.predict(|imu| imu.attitude.retract(&u));
     }
 
-    /// Corrects the tilt with a body-frame specific force in m/s², then resets the error.
+    /// Corrects the tilt with a body-frame specific force in m/s².
     ///
     /// Returns `None` for a sample skipped by the hold-off after a gated one.
     fn correct_accel(&mut self, f: Vec3) -> Option<CorrectionStatus> {
@@ -463,7 +476,7 @@ impl Eskf<'_> {
             return None;
         }
 
-        let predicted = self.attitude.rotation().transpose_mul([0.0, 0.0, GRAVITY]);
+        let predicted = self.attitude().inverse_rotate([0.0, 0.0, GRAVITY]);
         let jacobian = gravity_jacobian(predicted);
 
         self.accel.observation_jacobian_matrix_mut().apply(|h| {
@@ -474,7 +487,7 @@ impl Eskf<'_> {
             .measurement_vector_mut()
             .apply(|z| (0..3).for_each(|i| z.set_row(i, f[i])));
 
-        let status = self.filter.correct_nonlinear(&mut self.accel, |_, h| {
+        let status = self.filter.correct(&mut self.accel, |_, h| {
             (0..3).for_each(|i| h.set_row(i, predicted[i]));
         });
 
@@ -482,13 +495,12 @@ impl Eskf<'_> {
             self.hold_off = HOLD_OFF_SAMPLES;
         }
 
-        self.reset();
         Some(status)
     }
 
-    /// Corrects the heading with a yaw in radians, then resets the error.
+    /// Corrects the heading with a yaw in radians.
     fn correct_yaw(&mut self, yaw: f32) -> CorrectionStatus {
-        let rotation = self.attitude.rotation();
+        let rotation = self.attitude().matrix();
         let jacobian = yaw_jacobian(&rotation);
 
         self.yaw.observation_jacobian_matrix_mut().apply(|h| {
@@ -499,54 +511,39 @@ impl Eskf<'_> {
             .measurement_vector_mut()
             .apply(|z| z.set_row(0, yaw));
 
-        let status = self.filter.correct_nonlinear_with(
+        self.filter.correct_with(
             &mut self.yaw,
-            |_, h| h.set_row(0, rotation.yaw()),
-            |y| y[0] = wrap_pi(y[0]),
-        );
-
-        self.reset();
-        status
+            |_, h| h.set_row(0, yaw_of(&rotation)),
+            |_, y| y[0] = wrap_pi(y[0]),
+        )
     }
 
-    /// Moves the error into the nominal state, resets it to zero and moves `P` along.
-    ///
-    /// After a rejected correction the error is zero and this changes nothing.
-    fn reset(&mut self) {
-        let x = self.filter.state_vector();
-        let dtheta = [x.get_row(0), x.get_row(1), x.get_row(2)];
-        let dbias = [x.get_row(3), x.get_row(4), x.get_row(5)];
-
-        self.attitude = self.attitude.mul(&Quat::exp(dtheta)).normalized();
-        self.bias = core::array::from_fn(|i| self.bias[i] + dbias[i]);
-
-        let g = reset_jacobian(dtheta);
-        self.filter.estimate_covariance_mut().apply(|p| {
-            let reset = reset_covariance(&g, &read_mat6(p));
-            (0..STATES).for_each(|r| (0..STATES).for_each(|c| p.set_at(r, c, reset[r][c])));
-        });
-
-        self.filter
-            .state_vector_mut()
-            .apply(|v| (0..STATES).for_each(|i| v.set_row(i, 0.0)));
+    /// Returns the nominal attitude `q̂`.
+    fn attitude(&self) -> &So3<f32> {
+        &self.filter.nominal().attitude
     }
 
     /// Returns the attitude error `δθ` with `truth = q̂ ⊗ Exp(δθ)`, in radians.
-    fn attitude_error(&self, truth: &Quat) -> Vec3 {
-        self.attitude.conjugate().mul(truth).log()
+    fn attitude_error(&self, truth: &So3<f32>) -> Vec3 {
+        self.attitude().inverse().compose(truth).log()
+    }
+
+    /// Returns the gyro bias error `truth − b̂` in rad/s.
+    fn bias_error(&self, truth: &Truth) -> Vec3 {
+        let bias = self.filter.nominal().bias;
+        core::array::from_fn(|i| truth.bias[i] - bias[i])
     }
 
     /// Returns the NEES of the attitude error and of the bias error against the 3×3 blocks of `P`.
     fn nees(&self, truth: &Truth) -> (f32, f32) {
-        let p = read_mat6(self.filter.estimate_covariance());
+        let p = self.filter.estimate_covariance();
         let block = |o: usize| -> Mat3 {
-            core::array::from_fn(|r| core::array::from_fn(|c| p[o + r][o + c]))
+            core::array::from_fn(|r| core::array::from_fn(|c| p.get_at(o + r, o + c)))
         };
-        let bias_error: Vec3 = core::array::from_fn(|i| truth.bias[i] - self.bias[i]);
 
         (
             mahalanobis(&block(0), self.attitude_error(&truth.attitude)),
-            mahalanobis(&block(3), bias_error),
+            mahalanobis(&block(3), self.bias_error(truth)),
         )
     }
 }
@@ -555,55 +552,28 @@ impl Eskf<'_> {
 ///
 /// The bias block of `F` is `−Δt·I` next to it and `I` below; see the module docs.
 fn attitude_transition(u: Vec3) -> Mat3 {
-    transpose(&Quat::exp(u).rotation().0)
+    So3::exp(u).inverse().matrix()
 }
 
 /// Returns the tilt Jacobian `[f̂]×` of the specific force `f̂ = R̂ᵀ·g` predicted in the body frame.
 fn gravity_jacobian(predicted: Vec3) -> Mat3 {
-    skew(predicted)
+    So3::skew(predicted)
+}
+
+/// Returns the yaw `ψ = atan2(R₁₀, R₀₀)` of `R` in `(−π, π]` radians.
+fn yaw_of(r: &Mat3) -> f32 {
+    r[1][0].atan2(r[0][0])
 }
 
 /// Returns the row `∂ψ/∂δθ` of the yaw `ψ = atan2(R₁₀, R₀₀)` for the attitude `R̂`.
 ///
 /// Singular at ±90° pitch, where the yaw is undefined.
-fn yaw_jacobian(rotation: &Rotation) -> Vec3 {
-    let r = &rotation.0;
+fn yaw_jacobian(r: &Mat3) -> Vec3 {
     let c = r[0][0] * r[0][0] + r[1][0] * r[1][0];
     let world = [-r[0][0] * r[2][0] / c, -r[1][0] * r[2][0] / c, 1.0];
 
     // h_world · R̂, since the world-frame error is φ = R̂·δθ.
     core::array::from_fn(|j| (0..3).map(|i| world[i] * r[i][j]).sum())
-}
-
-/// Returns the attitude block `I − ½[δθ]×` of the reset Jacobian `G`; the bias block is `I`.
-fn reset_jacobian(dtheta: Vec3) -> Mat3 {
-    let s = skew(dtheta);
-    core::array::from_fn(|r| core::array::from_fn(|c| f32::from(u8::from(r == c)) - 0.5 * s[r][c]))
-}
-
-/// Returns `G·P·Gᵀ` for `G = diag(g, I₃)`, including the attitude–bias cross blocks.
-fn reset_covariance(g: &Mat3, p: &[[f32; STATES]; STATES]) -> [[f32; STATES]; STATES] {
-    let gfull = |r: usize, c: usize| -> f32 {
-        match (r < 3, c < 3) {
-            (true, true) => g[r][c],
-            (false, false) => f32::from(u8::from(r == c)),
-            _ => 0.0,
-        }
-    };
-
-    core::array::from_fn(|r| {
-        core::array::from_fn(|c| {
-            (0..STATES)
-                .flat_map(|i| (0..STATES).map(move |k| (i, k)))
-                .map(|(i, k)| gfull(r, i) * p[i][k] * gfull(c, k))
-                .sum()
-        })
-    })
-}
-
-/// Copies a 6×6 covariance out of the filter.
-fn read_mat6(p: &impl Matrix<STATES, STATES, f32>) -> [[f32; STATES]; STATES] {
-    core::array::from_fn(|r| core::array::from_fn(|c| p.get_at(r, c)))
 }
 
 /// Writes a 3×3 block into `m` with its top-left corner at `(row, col)`.
@@ -620,156 +590,17 @@ fn write_block<const R: usize, const C: usize>(
     }
 }
 
-/// A unit quaternion `w + x·i + y·j + z·k` (Hamilton convention), body to world.
-#[derive(Clone, Copy, Debug, PartialEq)]
-struct Quat {
-    /// The scalar part.
-    w: f32,
-    /// The vector part.
-    v: Vec3,
-}
-
-impl Quat {
-    /// Returns the Hamilton product `self ⊗ other`.
-    fn mul(&self, other: &Quat) -> Quat {
-        let (a, b) = (self.v, other.v);
-        let c = cross(a, b);
-
-        Quat {
-            w: self.w * other.w - dot(a, b),
-            v: core::array::from_fn(|i| self.w * b[i] + other.w * a[i] + c[i]),
-        }
-    }
-
-    /// Returns the inverse of a unit quaternion.
-    fn conjugate(&self) -> Quat {
-        Quat {
-            w: self.w,
-            v: self.v.map(|x| -x),
-        }
-    }
-
-    /// Returns the quaternion scaled to unit length, which `f32` products slowly lose.
-    fn normalized(&self) -> Quat {
-        let n = (self.w * self.w + dot(self.v, self.v)).sqrt();
-
-        Quat {
-            w: self.w / n,
-            v: self.v.map(|x| x / n),
-        }
-    }
-
-    /// Returns `Exp(θ)`: the rotation by `|θ|` radians about `θ/|θ|` .
-    ///
-    /// Small angles use the Taylor series of `sin(|θ|/2)/|θ|`.
-    fn exp(theta: Vec3) -> Quat {
-        let angle = norm(theta);
-        let half = 0.5 * angle;
-        let scale = if angle < 1e-3 {
-            0.5 - angle * angle / 48.0
-        } else {
-            half.sin() / angle
-        };
-
-        Quat {
-            w: half.cos(),
-            v: theta.map(|x| x * scale),
-        }
-    }
-
-    /// Returns `Log(self)`, the rotation vector with angle in `[0, π]` .
-    fn log(&self) -> Vec3 {
-        // q and −q are the same rotation; pick the one with w ≥ 0 for the short way round.
-        let (w, v) = if self.w < 0.0 {
-            (-self.w, self.v.map(|x| -x))
-        } else {
-            (self.w, self.v)
-        };
-        let n = norm(v);
-        let scale = if n < 1e-6 {
-            2.0 / w
-        } else {
-            2.0 * n.atan2(w) / n
-        };
-
-        v.map(|x| x * scale)
-    }
-
-    /// Returns the rotation from (roll, pitch, yaw) in radians, `R = R_z(ψ)·R_y(θ)·R_x(φ)`.
-    fn from_euler([roll, pitch, yaw]: Vec3) -> Quat {
-        let qx = Quat::exp([roll, 0.0, 0.0]);
-        let qy = Quat::exp([0.0, pitch, 0.0]);
-        let qz = Quat::exp([0.0, 0.0, yaw]);
-        qz.mul(&qy).mul(&qx)
-    }
-
-    /// Returns the rotation matrix `R` (body to world).
-    fn rotation(&self) -> Rotation {
-        let Quat { w, v: [x, y, z] } = *self;
-
-        Rotation([
-            [
-                1.0 - 2.0 * (y * y + z * z),
-                2.0 * (x * y - w * z),
-                2.0 * (x * z + w * y),
-            ],
-            [
-                2.0 * (x * y + w * z),
-                1.0 - 2.0 * (x * x + z * z),
-                2.0 * (y * z - w * x),
-            ],
-            [
-                2.0 * (x * z - w * y),
-                2.0 * (y * z + w * x),
-                1.0 - 2.0 * (x * x + y * y),
-            ],
-        ])
-    }
-}
-
-/// A rotation matrix `R` (body to world), rows.
-#[derive(Clone, Copy, Debug)]
-struct Rotation(Mat3);
-
-impl Rotation {
-    /// Returns `Rᵀ·v`: a world-frame vector in the body frame.
-    fn transpose_mul(&self, v: Vec3) -> Vec3 {
-        core::array::from_fn(|c| (0..3).map(|r| self.0[r][c] * v[r]).sum())
-    }
-
-    /// Returns `R·v`: a body-frame vector in the world frame.
-    fn mul(&self, v: Vec3) -> Vec3 {
-        self.0.map(|row| dot(row, v))
-    }
-
-    /// Returns the yaw `ψ = atan2(R₁₀, R₀₀)` in `(−π, π]` radians.
-    fn yaw(&self) -> f32 {
-        self.0[1][0].atan2(self.0[0][0])
-    }
-}
-
-/// Returns the skew-symmetric matrix `[v]×`, so that `[v]×·w = v × w`.
-fn skew([x, y, z]: Vec3) -> Mat3 {
-    [[0.0, -z, y], [z, 0.0, -x], [-y, x, 0.0]]
-}
-
-/// Returns `mᵀ`.
-fn transpose(m: &Mat3) -> Mat3 {
-    core::array::from_fn(|r| core::array::from_fn(|c| m[c][r]))
+/// Returns the rotation from (roll, pitch, yaw) in radians, `R = R_z(ψ)·R_y(θ)·R_x(φ)`.
+fn from_euler([roll, pitch, yaw]: Vec3) -> So3<f32> {
+    let qx = So3::exp([roll, 0.0, 0.0]);
+    let qy = So3::exp([0.0, pitch, 0.0]);
+    let qz = So3::exp([0.0, 0.0, yaw]);
+    qz.compose(&qy).compose(&qx)
 }
 
 /// Returns `m·v`.
 fn mat_mul(m: &Mat3, v: Vec3) -> Vec3 {
     m.map(|row| dot(row, v))
-}
-
-/// Returns `a × b`.
-fn cross(a: Vec3, b: Vec3) -> Vec3 {
-    [
-        a[1] * b[2] - a[2] * b[1],
-        a[2] * b[0] - a[0] * b[2],
-        a[0] * b[1] - a[1] * b[0],
-    ]
 }
 
 /// Returns `a · b`.
@@ -867,7 +698,7 @@ fn world_acceleration(t: f32) -> Vec3 {
 #[derive(Clone, Copy, Debug)]
 struct Truth {
     /// The true attitude, body to world.
-    attitude: Quat,
+    attitude: So3<f32>,
     /// The true gyro bias in rad/s.
     bias: Vec3,
 }
@@ -908,7 +739,7 @@ impl Simulation {
         Self {
             rng: StdRng::seed_from_u64(seed),
             truth: Truth {
-                attitude: Quat::from_euler(INITIAL_EULER),
+                attitude: from_euler(INITIAL_EULER),
                 bias: INITIAL_BIAS,
             },
             time_us: 0,
@@ -958,9 +789,8 @@ impl Simulation {
     /// Rotates the truth by `omega·dt` and lets the bias walk.
     fn advance_truth(&mut self, omega: Vec3, dt: f32) {
         let walk = Normal::new(0.0, GYRO_BIAS_WALK * dt.sqrt()).expect("a valid deviation");
-        let step = Quat::exp(omega.map(|w| w * dt));
 
-        self.truth.attitude = self.truth.attitude.mul(&step).normalized();
+        self.truth.attitude.retract(&omega.map(|w| w * dt));
         self.truth.bias = self.truth.bias.map(|b| b + walk.sample(&mut self.rng));
     }
 
@@ -970,7 +800,7 @@ impl Simulation {
         #[allow(clippy::cast_precision_loss)]
         let a = world_acceleration(self.time_us as f32 * 1e-6);
         let force = [a[0], a[1], a[2] + GRAVITY];
-        let body = self.truth.attitude.rotation().transpose_mul(force);
+        let body = self.truth.attitude.inverse_rotate(force);
 
         body.map(|f| f + noise.sample(&mut self.rng))
     }
@@ -978,7 +808,7 @@ impl Simulation {
     /// Returns the external yaw reading at the current time, wrapped to `(−π, π]`.
     fn yaw_sample(&mut self) -> f32 {
         let noise = Normal::new(0.0, YAW_NOISE_STD).expect("a valid deviation");
-        wrap_pi(self.truth.attitude.rotation().yaw() + noise.sample(&mut self.rng))
+        wrap_pi(yaw_of(&self.truth.attitude.matrix()) + noise.sample(&mut self.rng))
     }
 }
 
@@ -1158,7 +988,6 @@ fn print_row(sample: &Sample, gated: &Eskf<'_>, window: &Eskf<'_>, stats: &Stats
     #[allow(clippy::cast_precision_loss)]
     let t = sample.time_us as f32 * 1e-6;
     let truth = &sample.truth;
-    let bias_error: Vec3 = core::array::from_fn(|i| truth.bias[i] - gated.bias[i]);
     let [st, dy] = [stats.static_samples, stats.dynamic_samples];
     let skipped = st.gate_rejected + st.held + dy.gate_rejected + dy.held;
     let used = st.samples + dy.samples - skipped;
@@ -1168,7 +997,7 @@ fn print_row(sample: &Sample, gated: &Eskf<'_>, window: &Eskf<'_>, stats: &Stats
         Phase::at(t).0.name(),
         norm(gated.attitude_error(&truth.attitude)).to_degrees(),
         norm(window.attitude_error(&truth.attitude)).to_degrees(),
-        norm(bias_error),
+        norm(gated.bias_error(truth)),
         used,
         skipped,
     );
@@ -1214,30 +1043,17 @@ fn check(stats: &Stats, truth: &Truth, gated: &Eskf<'_>) -> ExitCode {
     ExitCode::SUCCESS
 }
 
-/// Asserts that the quaternion helpers and the Jacobians match their definitions.
-///
-/// `Log(Exp(θ)) = θ` and `R(Exp(θ))·v = Rodrigues`, then finite differences of the
-/// accelerometer prediction, the yaw, the error propagation and the reset against
-/// [`gravity_jacobian`], [`yaw_jacobian`], [`attitude_transition`] and [`reset_jacobian`].
-fn check_helpers() {
-    let thetas = [[0.3, -0.2, 1.1], [1e-4, 2e-4, -1e-4], [-1.0, 2.0, -0.5]];
-    for theta in thetas {
-        assert_close(Quat::exp(theta).log(), theta, 1e-5, "Log(Exp(θ))");
-        assert_close(
-            Quat::exp(theta).rotation().mul([1.0, 0.0, 0.0]),
-            rodrigues(theta, [1.0, 0.0, 0.0]),
-            1e-5,
-            "R(Exp(θ))",
-        );
-    }
-
-    let nominal = Quat::from_euler([0.4, -0.3, 2.0]);
+/// Asserts that the model's Jacobians match finite differences of what they linearize:
+/// [`gravity_jacobian`], [`yaw_jacobian`] and [`attitude_transition`].
+fn check_jacobians() {
+    let nominal = from_euler([0.4, -0.3, 2.0]);
     let delta = [1e-3, -2e-3, 1.5e-3];
-    let perturbed = nominal.mul(&Quat::exp(delta));
+    let mut perturbed = nominal;
+    perturbed.retract(&delta);
 
     let gravity = [0.0, 0.0, GRAVITY];
-    let predicted = nominal.rotation().transpose_mul(gravity);
-    let moved = perturbed.rotation().transpose_mul(gravity);
+    let predicted = nominal.inverse_rotate(gravity);
+    let moved = perturbed.inverse_rotate(gravity);
     let linear = mat_mul(&gravity_jacobian(predicted), delta);
     assert_close(
         core::array::from_fn(|i| moved[i] - predicted[i]),
@@ -1246,8 +1062,8 @@ fn check_helpers() {
         "tilt H",
     );
 
-    let yaw_change = wrap_pi(perturbed.rotation().yaw() - nominal.rotation().yaw());
-    let yaw_linear = dot(yaw_jacobian(&nominal.rotation()), delta);
+    let yaw_change = wrap_pi(yaw_of(&perturbed.matrix()) - yaw_of(&nominal.matrix()));
+    let yaw_linear = dot(yaw_jacobian(&nominal.matrix()), delta);
     assert!(
         (yaw_change - yaw_linear).abs() < 1e-5,
         "yaw H self-check failed"
@@ -1255,38 +1071,13 @@ fn check_helpers() {
 
     // Error propagation: (q̂ ⊗ Exp(δθ)) ⊗ Exp(u) = (q̂ ⊗ Exp(u)) ⊗ Exp(F_θθ·δθ).
     let u = [0.02, -0.01, 0.03];
+    let step = So3::exp(u);
     let after = nominal
-        .mul(&Quat::exp(u))
-        .conjugate()
-        .mul(&perturbed.mul(&Quat::exp(u)))
+        .compose(&step)
+        .inverse()
+        .compose(&perturbed.compose(&step))
         .log();
     assert_close(after, mat_mul(&attitude_transition(u), delta), 1e-6, "F_θθ");
-
-    // Reset: an error δ around q̂ ⊗ Exp(δθ) is G·δ around the reset nominal, to first order.
-    let dtheta = [0.05, -0.04, 0.03];
-    let reset_nominal = nominal.mul(&Quat::exp(dtheta));
-    let shifted: Vec3 = core::array::from_fn(|i| dtheta[i] + delta[i]);
-    let new_error = reset_nominal
-        .conjugate()
-        .mul(&nominal.mul(&Quat::exp(shifted)))
-        .log();
-    assert_close(
-        new_error,
-        mat_mul(&reset_jacobian(dtheta), delta),
-        2e-5,
-        "reset G",
-    );
-}
-
-/// Returns `v` rotated by `θ` with the Rodrigues formula, for [`check_helpers`].
-fn rodrigues(theta: Vec3, v: Vec3) -> Vec3 {
-    let angle = norm(theta);
-    let k = theta.map(|x| x / angle);
-    let (s, c) = angle.sin_cos();
-    let kxv = cross(k, v);
-    let kdv = dot(k, v);
-
-    core::array::from_fn(|i| v[i] * c + kxv[i] * s + k[i] * kdv * (1.0 - c))
 }
 
 /// Panics with `what` if any entry of `a` and `b` differs by more than `tolerance`.
