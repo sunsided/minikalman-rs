@@ -42,7 +42,8 @@ where
 /// Use it to get a filter running, or to check a Jacobian derived by hand. Prefer the closed form
 /// in production, for two reasons:
 ///
-/// * **Cost.** It calls `model` twice per degree of freedom, i.e. 24 times for a 12-state filter.
+/// * **Cost.** It calls `model` twice per degree of freedom and once at `nominal`, i.e. 25 times for
+///   a 12-state filter.
 /// * **Accuracy.** The error is about `step²` from the curvature of the model plus `ε·|y|/step`
 ///   from rounding, where `ε` is the resolution of `T` and `y` the result of the model. For values
 ///   around one, that leaves about ten digits in `f64`, but only four in `f32`, and fewer if `y`
@@ -108,21 +109,23 @@ pub fn numeric_jacobian<N, Y, const DOF: usize, const OUTPUTS: usize, T, J>(
     T: MatrixDataType,
     J: MatrixMut<OUTPUTS, DOF, T>,
 {
+    // Both samples are measured from here. Their direct difference would be off by the order of
+    // `step` for types where `a ⊟ b` is not `−(b ⊟ a)`, such as a pose with a separate heading.
+    let center = model(nominal);
     let mut evaluate = |column: usize, step: T| {
         let mut delta = [T::zero(); DOF];
         delta[column] = step;
         let mut shifted = nominal.clone();
         shifted.retract(&delta);
 
-        model(&shifted)
+        model(&shifted).difference(&center)
     };
 
     for (column, &step) in steps.iter().enumerate() {
         let (ahead, behind) = (evaluate(column, step), evaluate(column, -step));
-        let change = ahead.difference(&behind);
 
-        for (row, change) in change.into_iter().enumerate() {
-            jacobian.set_at(row, column, change / (step + step));
+        for (row, (ahead, behind)) in ahead.into_iter().zip(behind).enumerate() {
+            jacobian.set_at(row, column, (ahead - behind) / (step + step));
         }
     }
 }

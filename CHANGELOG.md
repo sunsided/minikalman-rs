@@ -20,7 +20,7 @@ This project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   `attitude-eskf` and `gnss-ins` examples now use `ManifoldKalman`.
 - Added `manifold::numeric_jacobian`, which fills `A` or `H` by central differences, for the manifold
   and the extended filter. It is meant for prototypes and for checking a closed form: it calls the
-  model twice per state, and in `f32` it is good to about four digits. The model can return any
+  model twice per state plus once, and in `f32` it is good to about four digits. The model can return any
   type with the new `LocalDifference` trait, so a measured heading (`So2`) wraps correctly.
 - Added `manifold::reset_covariance_block` for resetting one curved block of a larger covariance.
 

@@ -98,6 +98,62 @@ mod nonlinear {
         }
     }
 
+    /// A planar pose whose position error is in the body frame and not coupled to the heading
+    /// error, so that swapping the arguments of the difference does not just flip its sign.
+    #[derive(Clone, Copy)]
+    struct Pose {
+        /// Position in the world frame.
+        position: [f64; 2],
+        /// Heading.
+        heading: So2<f64>,
+    }
+
+    impl Pose {
+        /// Drives `distance` forward, then turns by `turn`.
+        fn drive(&self, distance: f64, turn: f64) -> Self {
+            let [dx, dy] = self.heading.rotate([distance, 0.0]);
+            Self {
+                position: [self.position[0] + dx, self.position[1] + dy],
+                heading: So2::new(self.heading.angle() + turn),
+            }
+        }
+    }
+
+    impl Manifold<3, f64> for Pose {
+        fn retract(&mut self, &[x, y, turn]: &[f64; 3]) {
+            self.position.retract(&self.heading.rotate([x, y]));
+            self.heading.retract(&[turn]);
+        }
+    }
+
+    impl LocalDifference<3, f64> for Pose {
+        fn difference(&self, origin: &Self) -> [f64; 3] {
+            let moved = self.position.difference(&origin.position);
+            let [x, y] = origin.heading.inverse_rotate(moved);
+            let [turn] = self.heading.difference(&origin.heading);
+            [x, y, turn]
+        }
+    }
+
+    /// The differences are taken around the nominal output, not from one sample to the other,
+    /// which would be off by the size of the step for this pose.
+    #[test]
+    fn pose_matches_the_closed_form() {
+        let pose = Pose {
+            position: [1.0, 2.0],
+            heading: So2::new(0.7),
+        };
+        let (distance, turn) = (2.0, 0.4_f64);
+        let (sin, cos) = turn.sin_cos();
+
+        let expected = [
+            [cos, sin, distance * sin],
+            [-sin, cos, distance * cos],
+            [0.0, 0.0, 1.0],
+        ];
+        assert_close(jacobian(&pose, |p| p.drive(distance, turn)), expected, 1e-8);
+    }
+
     /// The attitude Jacobians match: `Exp(u)ᵀ` for a gyro step, `[Rᵀ·g]×` for a measured vector.
     #[test]
     fn attitude_matches_the_closed_form() {
