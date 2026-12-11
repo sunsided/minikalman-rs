@@ -315,6 +315,10 @@ impl<const STATES: usize, T, A, X, P, Q, PX, TempP>
     /// }
     /// # }
     /// ```
+    ///
+    /// The inputs are not checked: a `NaN` or an infinity in `A` or `Q` destroys the estimate for good,
+    /// and later corrections are rejected. Check values that come from a computation, such as a
+    /// measured time step, before you write them.
     #[doc(alias = "kalman_predict")]
     pub fn predict(&mut self) -> TimeUpdate<'_, Self>
     where

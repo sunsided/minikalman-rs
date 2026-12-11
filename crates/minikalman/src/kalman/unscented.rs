@@ -683,6 +683,10 @@ where
     #[doc = diagram!("unscented-loop.mmd", "sigma", "propagate", "predict")]
     ///
     /// `state_transition` is called once per sigma point and transforms it in place.
+    ///
+    /// The result is not checked: a `NaN` or an infinity from `state_transition` or `Q` destroys
+    /// the estimate. Use [`try_predict_nonlinear`](Self::try_predict_nonlinear) if your model
+    /// can produce one.
     pub fn predict_nonlinear<F>(&mut self, state_transition: F)
     where
         F: FnMut(&mut PX),
@@ -692,6 +696,40 @@ where
         self.predict_sigma_points(state_transition);
         self.reconstruct_prediction();
         self.sigma_points_stale = false;
+    }
+
+    /// Predicts like [`predict_nonlinear`](Self::predict_nonlinear), unless the model produced a
+    /// `NaN` or an infinity.
+    ///
+    /// Returns `false`, leaving the state and the covariance unchanged, if any propagated sigma
+    /// point or the process noise `Q` has an entry that is not finite. The estimate then still
+    /// describes the previous time step, so predict over the whole gap next time or raise `P`.
+    /// A correction in between draws new sigma points from it.
+    ///
+    /// An overflow while the mean and the covariance are formed from finite sigma points is not
+    /// detected. The check costs one subtraction and one comparison per entry. Fixed-point types
+    /// have no such values, so this always returns `true` for them.
+    ///
+    /// ## Arguments
+    /// * `state_transition` - Called once per sigma point; transforms it in place.
+    #[must_use = "the state did not advance if this returns `false`"]
+    pub fn try_predict_nonlinear<F>(&mut self, state_transition: F) -> bool
+    where
+        F: FnMut(&mut PX),
+    {
+        self.compute_weights();
+        self.generate_sigma_points();
+        self.predict_sigma_points(state_transition);
+
+        let finite =
+            all_finite(self.sigma_propagated.as_matrix()) && all_finite(self.Q.as_matrix());
+        if finite {
+            self.reconstruct_prediction();
+        }
+
+        // After a rejection the propagated points are unusable; a correction redraws them.
+        self.sigma_points_stale = !finite;
+        finite
     }
 
     /// Performs the nonlinear correction step using sigma points, with covariance

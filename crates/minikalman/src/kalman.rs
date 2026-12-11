@@ -16,6 +16,17 @@ pub mod ud;
 pub mod unscented;
 
 use crate::matrix::{Matrix, MatrixDataType, MatrixMut};
+use crate::observations::innovation_factor::is_finite;
+
+/// Returns `true` if no entry of `m` is `NaN` or infinite; always `true` for fixed-point types.
+pub(crate) fn all_finite<const ROWS: usize, const COLS: usize, T>(
+    m: &impl Matrix<ROWS, COLS, T>,
+) -> bool
+where
+    T: MatrixDataType,
+{
+    m.as_slice().iter().all(|&x| is_finite(x))
+}
 
 /// Predicts the estimate covariance, `P = A×P×Aᵀ + Q`, shared by the linear and extended filters.
 ///

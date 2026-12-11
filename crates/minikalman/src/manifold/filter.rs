@@ -180,11 +180,64 @@ where
     /// Write `A`, and `Q` if it varies, for the current step first; both are derivatives at the
     /// nominal state *before* `transition` runs.
     ///
+    /// The result is not checked: a `NaN` or an infinity from `transition`, `A` or `Q` destroys
+    /// the estimate. Use [`try_predict`](Self::try_predict) if your model can produce one.
+    ///
     /// ## Arguments
     /// * `transition` - Moves the nominal state by one step in place.
     pub fn predict(&mut self, transition: impl FnOnce(&mut N)) {
         transition(&mut self.nominal);
         self.filter.predict_P();
+    }
+
+    /// Predicts like [`predict`](Self::predict), unless the model cannot provide a valid step.
+    ///
+    /// Returns `false`, leaving the nominal state and the covariance unchanged, if `transition`
+    /// returns `None`, or if `A` or `Q` has an entry that is `NaN` or infinite. The estimate then
+    /// still describes the previous time step, so predict over the whole gap next time or raise
+    /// `P`.
+    ///
+    /// The filter cannot look into a state of type `N`, so `transition` has to return `None` if
+    /// the new state is not finite. An overflow inside `A·P·Aᵀ + Q` of finite values is not
+    /// detected.
+    ///
+    /// ## Arguments
+    /// * `transition` - Returns the nominal state after one step, or `None`.
+    ///
+    /// ## Example
+    /// ```
+    /// # #[cfg(any(feature = "std", feature = "libm", feature = "micromath"))] {
+    /// use minikalman::extended::FilterStorage;
+    /// use minikalman::manifold::{ManifoldKalman, So2};
+    /// use minikalman::prelude::*;
+    ///
+    /// let mut storage = FilterStorage::<1, f32>::new(0.0);
+    /// let mut filter = ManifoldKalman::new(storage.build(), So2::new(0.5));
+    /// filter.state_transition_jacobian_mut().make_identity();
+    ///
+    /// // The gyro driver reports a failed reading as NaN.
+    /// let turn = f32::NAN;
+    /// let predicted = filter.try_predict(|heading| {
+    ///     turn.is_finite().then(|| heading.compose(&So2::new(turn)))
+    /// });
+    ///
+    /// assert!(!predicted);
+    /// assert_eq!(filter.nominal().angle(), 0.5);
+    /// # }
+    /// ```
+    #[must_use = "the state did not advance if this returns `false`"]
+    pub fn try_predict(&mut self, transition: impl FnOnce(&N) -> Option<N>) -> bool {
+        if !self.filter.is_linearization_finite() {
+            return false;
+        }
+
+        let Some(next) = transition(&self.nominal) else {
+            return false;
+        };
+
+        self.nominal = next;
+        self.filter.predict_P();
+        true
     }
 
     /// Predicts like [`predict`](Self::predict), but fades old measurements with
