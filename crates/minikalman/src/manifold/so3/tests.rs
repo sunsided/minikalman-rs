@@ -104,17 +104,15 @@ proptest! {
 /// Tiny angles keep their relative accuracy, and angles next to π stay accurate.
 #[test]
 fn extreme_angles_survive_the_round_trip() {
-    for angle in [0.0, 1e-160, 1e-9, 1e-5, 2e-4, 0.049_999, 0.050_001] {
+    for angle in [0.0, 1e-160, 1e-9, 1e-5, 2e-4, 0.01, 0.049_999] {
         let log = So3::exp([0.0, angle, 0.0]).log();
-        let tolerance = if EXACT {
-            1e-12 * angle
-        } else {
-            RELATIVE * angle
-        };
-        assert_close(log, [0.0, angle, 0.0], tolerance);
+        assert_close(log, [0.0, angle, 0.0], 1e-12 * angle);
     }
 
     if EXACT {
+        let log = So3::exp([0.0, 0.050_001, 0.0]).log();
+        assert_close(log, [0.0, 0.050_001, 0.0], 1e-14);
+
         let angle = PI - 1e-7;
         assert_close(So3::exp([angle, 0.0, 0.0]).log(), [angle, 0.0, 0.0], 1e-12);
     }

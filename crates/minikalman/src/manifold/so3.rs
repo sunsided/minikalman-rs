@@ -3,9 +3,10 @@
 use crate::manifold::{Manifold, dot, reset_covariance_block};
 use crate::matrix::{MatrixMut, Trigonometry};
 
-/// Rotation angle in radians below which the series replace sine and cosine.
+/// Rotation angle in radians below which series replace the trigonometric functions.
 ///
-/// The first omitted terms are below `1e-17` there, so the series are exact in `f64`. Gyro
+/// The first omitted terms are below `1e-17` there for sine and cosine, and `2e-14` for the
+/// arctangent. Gyro
 /// increments and corrections are almost always this small, which matters on a microcontroller:
 /// `libm` computes the `f32` sine in software `f64`.
 const SERIES_ANGLE: f64 = 0.05;
@@ -21,10 +22,10 @@ const SERIES_ANGLE: f64 = 0.05;
 /// [`reset_jacobian`](Self::reset_jacobian). For very large corrections, a type of your own can
 /// use the exact [`right_jacobian`](Self::right_jacobian) instead.
 ///
-/// With the `micromath` backend, [`exp`](Self::exp) is exact to rounding below 0.05 rad, which
-/// covers gyro increments. Beyond that it is off by up to about 0.05 rad, and by up to 0.2 rad
-/// towards half a turn. [`log`](Self::log) adds errors of the same size, 6 % for small angles, and
-/// close to half a turn it may return the rotation about the opposite axis.
+/// With the `micromath` backend, [`exp`](Self::exp) and [`log`](Self::log) are exact to rounding
+/// below 0.05 rad, which covers gyro increments and most corrections. Beyond that, each is off by
+/// up to about 0.05 rad, and by up to 0.2 rad towards half a turn, where `log` may also return the
+/// rotation about the opposite axis.
 ///
 /// For an attitude within a larger state, see the
 /// [module documentation](crate::manifold#defaults).
@@ -131,12 +132,10 @@ where
         let squared = dot(&v, &v);
         let two = constant::<T>(2.0);
 
-        // 2·atan2(|v|, w)/|v|, where |v|/w is below 1e-4, to its second term.
-        if squared < constant(1e-8) {
-            return scaled(
-                v,
-                two / w * (T::one() - squared / (constant::<T>(3.0) * w * w)),
-            );
+        // 2·atan(t)/|v| with t = |v|/w ≈ α/2; the first omitted term is below 2e-14.
+        if squared < constant(SERIES_ANGLE * SERIES_ANGLE / 4.0) {
+            let arctangent = series(squared / (w * w), [1.0, -1.0 / 3.0, 1.0 / 5.0, -1.0 / 7.0]);
+            return scaled(v, two / w * arctangent);
         }
 
         let length = squared.square_root();
