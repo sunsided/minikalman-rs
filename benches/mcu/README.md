@@ -85,7 +85,7 @@ from the snapshot in the [time budget](#time-budget); produce your own (see
 ## Navigation workloads
 
 Two error-state filters of the shapes flight controllers run, in `src/nav_bench.rs`, with the
-model (quaternion helpers and the 3×3 blocks of `examples/attitude_eskf.rs`, placed at an
+model (quaternion helpers and 3×3 blocks, the same equations as `examples/attitude_eskf.rs`, at an
 offset) in `src/nav.rs`, which holds no benchmark code; the GNSS/INS example
 ([`examples/gnss_ins.rs`](../../crates/minikalman/examples/gnss_ins.rs), #186) includes it,
 so a change to the model changes both:

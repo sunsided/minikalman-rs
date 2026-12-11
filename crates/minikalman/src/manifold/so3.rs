@@ -312,8 +312,10 @@ fn half_sine_series<T: Trigonometry>(squared: T) -> T {
 
 /// Evaluates the polynomial with the given coefficients, constant term first.
 #[inline]
-fn series<T: Trigonometry>(x: T, [a, b, c, d]: [f64; 4]) -> T {
-    constant::<T>(a) + x * (constant::<T>(b) + x * (constant::<T>(c) + x * constant::<T>(d)))
+fn series<T: Trigonometry>(x: T, coefficients: [f64; 4]) -> T {
+    let [c0, c1, c2, c3] = coefficients.map(constant::<T>);
+
+    c0 + x * (c1 + x * (c2 + x * c3))
 }
 
 /// Converts a constant into `T`; compiles to the plain constant for floats.

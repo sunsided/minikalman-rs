@@ -1,8 +1,8 @@
 //! The navigation workloads: a 6-state attitude ESKF and a 12-state GNSS/INS ESKF (`f32`).
 //!
 //! Each filter keeps the nominal state (quaternion, bias, and for the INS position and
-//! velocity) outside minikalman and estimates only the error `δx`, as in
-//! `crates/minikalman/examples/attitude_eskf.rs`. One step splits into separately measured
+//! velocity) outside minikalman and estimates only the error `δx`, by hand on the extended
+//! filter. The `manifold` module runs the same on `ManifoldKalman`. One step splits into separately measured
 //! parts: the glue that moves the nominal state and writes `F` and `Q` (`predict_glue`),
 //! the covariance prediction (`predict`), each correction including its Jacobian and `h(x̂)`
 //! (`correct_*`), and the error injection with `P ← G·P·Gᵀ` (`reset`). `step` and
