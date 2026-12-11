@@ -18,6 +18,10 @@ This project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   can combine them in a struct or replace them. `So3` needs `f32` or `f64` with a float backend,
   through the new `matrix::Trigonometry` trait; `So2` also works in fixed point. The
   `attitude-eskf` and `gnss-ins` examples now use `ManifoldKalman`.
+- Added `manifold::numeric_jacobian`, which fills `A` or `H` by central differences, for the manifold
+  and the extended filter. It is meant for prototypes and for checking a closed form: it calls the
+  model twice per state plus once, and in `f32` it is good to about four digits. The model can return any
+  type with the new `LocalDifference` trait, so a measured heading (`So2`) wraps correctly.
 - Added `manifold::reset_covariance_block` for resetting one curved block of a larger covariance.
 
 ## [0.9.1] - 2026-11-24

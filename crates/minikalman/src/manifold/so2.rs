@@ -3,7 +3,7 @@
 use core::ops::Rem;
 
 use crate::angles::wrap_pi;
-use crate::manifold::Manifold;
+use crate::manifold::{LocalDifference, Manifold};
 use crate::matrix::{MatrixDataType, Trigonometry};
 
 /// A planar rotation or heading on SO(2), stored as an angle in `(−π, π]` radians.
@@ -92,6 +92,15 @@ where
 {
     fn retract(&mut self, delta: &[T; 1]) {
         *self = Self::new(self.angle + delta[0]);
+    }
+}
+
+impl<T> LocalDifference<1, T> for So2<T>
+where
+    T: MatrixDataType + Rem<Output = T>,
+{
+    fn difference(&self, origin: &Self) -> [T; 1] {
+        [wrap_pi(self.angle - origin.angle)]
     }
 }
 
