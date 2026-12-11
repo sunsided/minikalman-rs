@@ -11,8 +11,8 @@
 //!
 //! ## The state
 //!
-//! The caller keeps the *nominal* state: position `p̂`, velocity `v̂`, attitude `q̂` and gyro
-//! bias `b̂` (52 bytes, [`Nominal`]). The Kalman filter estimates only the small error
+//! [`ManifoldKalman`] keeps the *nominal* state: position `p̂`, velocity `v̂`, attitude `q̂` and gyro
+//! bias `b̂` (52 bytes, [`Nominal`]), and estimates only the small error
 //!
 //! ```text
 //! δx = (δp, δv, δθ, δb_g)        12 states, 3 each
@@ -60,9 +60,9 @@
 //! 4. **Reset after every correction.** `p̂ ← p̂ + δp`, `v̂ ← v̂ + δv`, `q̂ ← q̂ ⊗ Exp(δθ)`,
 //!    `b̂ ← b̂ + δb_g`, `δx ← 0`, and `P ← G·P·Gᵀ` with `G` the identity except
 //!    `I − ½[δθ]×` on the attitude block. The next sequential update then linearizes at the
-//!    corrected state. After a rejected correction `δx` is zero and the reset changes nothing.
+//!    corrected state. A rejected correction changes nothing.
 //!
-//! Every correction uses the Joseph form, the default of `correct_nonlinear`. It keeps `P`
+//! Every correction uses the Joseph form, the default. It keeps `P`
 //! symmetric and positive semi-definite to first order in rounding, which `f32` needs.
 //!
 //! ## Gating, outliers and the dropout
@@ -217,6 +217,7 @@ use minikalman::angles::wrap_pi;
 use minikalman::extended::{
     BorrowedKalman, BorrowedObservation, FilterStorage, ObservationStorage,
 };
+use minikalman::manifold::{Manifold, ManifoldKalman, reset_covariance_block};
 use minikalman::prelude::*;
 
 /// The quaternion helpers and 3×3 model blocks, shared with the Renode benchmark.
@@ -229,9 +230,8 @@ mod nav;
 
 use nav::{
     GRAVITY, INS_ATTITUDE, INS_BIAS, INS_POSITION, INS_VELOCITY, Mat3, Quat, Vec3,
-    attitude_transition, cross, dot, inject_attitude, mat_mul, norm, read3, reset_covariance,
-    reset_jacobian, skew, transpose_mul, velocity_attitude_transition, write_block, write_diagonal,
-    yaw, yaw_jacobian,
+    attitude_transition, cross, dot, inject_attitude, mat_mul, norm, reset_jacobian, skew,
+    transpose_mul, velocity_attitude_transition, write_block, write_diagonal, yaw, yaw_jacobian,
 };
 
 /// Number of error states: `δp`, `δv`, `δθ` and `δb_g`, three each.
@@ -506,7 +506,7 @@ impl Storage {
 
     /// Wires the filter at the start-up estimate with its prior, noise, constant `H` and gates.
     fn build(&mut self, nominal: Nominal) -> Ins<'_> {
-        let mut filter = self.filter.build();
+        let mut filter = ManifoldKalman::new(self.filter.build(), nominal);
         let mut gnss = self.gnss.build();
         let mut baro = self.baro.build();
         let mut heading = self.heading.build();
@@ -547,7 +547,6 @@ impl Storage {
             gnss,
             baro,
             heading,
-            nominal,
         }
     }
 }
@@ -565,7 +564,10 @@ fn attitude_prior(attitude: &Quat) -> Mat3 {
     })
 }
 
-/// The nominal (full) state, kept by the caller outside the filter.
+/// The nominal (full) state, with the error `δx = (δp, δv, δθ, δb_g)`.
+///
+/// The attitude is the quaternion of the shared model and not
+/// [`So3`](minikalman::manifold::So3), so this is also an example of an own implementation.
 #[derive(Clone, Copy, Debug)]
 struct Nominal {
     /// Position `p̂` in m, world frame (x, y horizontal, z up).
@@ -578,28 +580,67 @@ struct Nominal {
     bias: Vec3,
 }
 
-/// The GNSS/INS error-state filter: `δx = (δp, δv, δθ, δb_g)` in the filter, the nominal outside.
+impl Nominal {
+    /// Strapdown integration: `p̂`, `v̂` with `a = R̂·f − g`, and `q̂ ← q̂ ⊗ Exp(u)`.
+    fn integrate(&mut self, r: &Mat3, u: Vec3, accel: Vec3, dt: f32) {
+        let force = mat_mul(r, accel);
+        let a = [force[0], force[1], force[2] - GRAVITY];
+
+        self.position = core::array::from_fn(|i| {
+            self.position[i] + self.velocity[i] * dt + 0.5 * a[i] * dt * dt
+        });
+        self.velocity = core::array::from_fn(|i| self.velocity[i] + a[i] * dt);
+        self.attitude = self.attitude.mul(&Quat::exp(u)).normalized();
+    }
+}
+
+impl Manifold<STATES, f32> for Nominal {
+    fn retract(&mut self, delta: &[f32; STATES]) {
+        self.position.retract(&read3(delta, INS_POSITION));
+        self.velocity.retract(&read3(delta, INS_VELOCITY));
+        self.attitude = inject_attitude(&self.attitude, read3(delta, INS_ATTITUDE));
+        self.bias.retract(&read3(delta, INS_BIAS));
+    }
+
+    fn reset_covariance<P>(&self, delta: &[f32; STATES], p: &mut P)
+    where
+        P: MatrixMut<STATES, STATES, f32>,
+    {
+        let g = reset_jacobian(read3(delta, INS_ATTITUDE));
+        reset_covariance_block(p, INS_ATTITUDE, &g);
+    }
+}
+
+/// Returns the three entries of `delta` from `offset`.
+fn read3(delta: &[f32; STATES], offset: usize) -> Vec3 {
+    core::array::from_fn(|i| delta[offset + i])
+}
+
+/// The GNSS/INS error-state filter with its three observations.
 struct Ins<'a> {
-    /// The error-state filter. `δx` is zero between steps.
-    filter: BorrowedKalman<'a, STATES, f32>,
+    /// The filter of the nominal state and its error.
+    filter: ManifoldKalman<Nominal, BorrowedKalman<'a, STATES, f32>>,
     /// The GNSS position and velocity update (`H` constant, set once).
     gnss: BorrowedObservation<'a, STATES, GNSS_OBSERVATIONS, f32>,
     /// The barometric altitude update (`H` constant, set once).
     baro: BorrowedObservation<'a, STATES, 1, f32>,
     /// The heading update (`H` written on every update).
     heading: BorrowedObservation<'a, STATES, 1, f32>,
-    /// The nominal state.
-    nominal: Nominal,
 }
 
 impl Ins<'_> {
+    /// Returns the nominal state.
+    fn nominal(&self) -> &Nominal {
+        self.filter.nominal()
+    }
+
     /// Integrates one IMU sample over `dt` seconds into the nominal state and propagates `P`.
     ///
     /// `gyro` is the body rate in rad/s, `accel` the specific force in m/s², both held over `dt`.
     fn predict(&mut self, gyro: Vec3, accel: Vec3, dt: f32) {
-        let r = self.nominal.attitude.rotation();
-        let u: Vec3 = core::array::from_fn(|i| (gyro[i] - self.nominal.bias[i]) * dt);
-        self.integrate_nominal(&r, u, accel, dt);
+        let nominal = self.nominal();
+        let r = nominal.attitude.rotation();
+        let u: Vec3 = core::array::from_fn(|i| (gyro[i] - nominal.bias[i]) * dt);
 
         let rotation = attitude_transition(u);
         let velocity_attitude = velocity_attitude_transition(&r, accel, dt);
@@ -627,57 +668,35 @@ impl Ins<'_> {
             write_diagonal(q, INS_BIAS, GYRO_BIAS_WALK * GYRO_BIAS_WALK * dt);
         });
 
-        // The error stays zero; only P ← F·P·Fᵀ + Q matters.
-        self.filter
-            .predict_nonlinear(|_, next| (0..STATES).for_each(|i| next.set_row(i, 0.0)));
+        self.filter.predict(|n| n.integrate(&r, u, accel, dt));
     }
 
-    /// Strapdown integration: `p̂`, `v̂` with `a = R̂·f − g`, and `q̂ ← q̂ ⊗ Exp(u)`.
-    fn integrate_nominal(&mut self, r: &Mat3, u: Vec3, accel: Vec3, dt: f32) {
-        let n = &mut self.nominal;
-        let force = mat_mul(r, accel);
-        let a = [force[0], force[1], force[2] - GRAVITY];
-
-        n.position =
-            core::array::from_fn(|i| n.position[i] + n.velocity[i] * dt + 0.5 * a[i] * dt * dt);
-        n.velocity = core::array::from_fn(|i| n.velocity[i] + a[i] * dt);
-        n.attitude = n.attitude.mul(&Quat::exp(u)).normalized();
-    }
-
-    /// Corrects with a GNSS fix (horizontal position in m, velocity in m/s), then resets.
+    /// Corrects with a GNSS fix (horizontal position in m, velocity in m/s).
     fn correct_gnss(&mut self, z: &[f32; GNSS_OBSERVATIONS]) -> CorrectionStatus {
-        let (p, v) = (self.nominal.position, self.nominal.velocity);
+        let (p, v) = (self.nominal().position, self.nominal().velocity);
         let predicted = [p[0], p[1], v[0], v[1], v[2]];
         self.gnss
             .measurement_vector_mut()
             .apply(|m| (0..GNSS_OBSERVATIONS).for_each(|i| m.set_row(i, z[i])));
 
-        let status = self.filter.correct_nonlinear(&mut self.gnss, |_, h| {
+        self.filter.correct(&mut self.gnss, |_, h| {
             (0..GNSS_OBSERVATIONS).for_each(|i| h.set_row(i, predicted[i]));
-        });
-
-        self.reset();
-        status
+        })
     }
 
-    /// Corrects with a barometric altitude in m, then resets.
+    /// Corrects with a barometric altitude in m.
     fn correct_baro(&mut self, altitude: f32) -> CorrectionStatus {
-        let predicted = self.nominal.position[2];
         self.baro
             .measurement_vector_mut()
             .apply(|m| m.set_row(0, altitude));
 
-        let status = self
-            .filter
-            .correct_nonlinear(&mut self.baro, |_, h| h.set_row(0, predicted));
-
-        self.reset();
-        status
+        self.filter
+            .correct(&mut self.baro, |n, h| h.set_row(0, n.position[2]))
     }
 
-    /// Corrects with a heading in radians, then resets. The innovation is wrapped to `(−π, π]`.
+    /// Corrects with a heading in radians. The innovation is wrapped to `(−π, π]`.
     fn correct_heading(&mut self, psi: f32) -> CorrectionStatus {
-        let rotation = self.nominal.attitude.rotation();
+        let rotation = self.nominal().attitude.rotation();
         let jacobian = yaw_jacobian(&rotation);
         self.heading.observation_jacobian_matrix_mut().apply(|h| {
             (0..3).for_each(|i| h.set_at(0, INS_ATTITUDE + i, jacobian[i]));
@@ -686,42 +705,16 @@ impl Ins<'_> {
             .measurement_vector_mut()
             .apply(|z| z.set_row(0, psi));
 
-        let status = self.filter.correct_nonlinear_with(
+        self.filter.correct_with(
             &mut self.heading,
             |_, h| h.set_row(0, yaw(&rotation)),
-            |y| y[0] = wrap_pi(y[0]),
-        );
-
-        self.reset();
-        status
-    }
-
-    /// Moves `δx` into the nominal state, zeroes it and applies `P ← G·P·Gᵀ`.
-    ///
-    /// After a rejected correction the error is zero and this changes nothing.
-    fn reset(&mut self) {
-        let x = self.filter.state_vector();
-        let (dp, dv) = (read3(x, INS_POSITION), read3(x, INS_VELOCITY));
-        let (dtheta, dbias) = (read3(x, INS_ATTITUDE), read3(x, INS_BIAS));
-
-        let n = &mut self.nominal;
-        n.position = core::array::from_fn(|i| n.position[i] + dp[i]);
-        n.velocity = core::array::from_fn(|i| n.velocity[i] + dv[i]);
-        n.attitude = inject_attitude(&n.attitude, dtheta);
-        n.bias = core::array::from_fn(|i| n.bias[i] + dbias[i]);
-
-        let g = reset_jacobian(dtheta);
-        self.filter
-            .estimate_covariance_mut()
-            .apply(|p| reset_covariance(p, INS_ATTITUDE, &g));
-        self.filter
-            .state_vector_mut()
-            .apply(|v| (0..STATES).for_each(|i| v.set_row(i, 0.0)));
+            |_, y| y[0] = wrap_pi(y[0]),
+        )
     }
 
     /// Returns the errors `truth − estimate` of position, velocity, attitude and bias.
     fn errors(&self, truth: &Truth) -> [Vec3; 4] {
-        let n = &self.nominal;
+        let n = self.nominal();
         let diff = |a: Vec3, b: Vec3| -> Vec3 { core::array::from_fn(|i| a[i] - b[i]) };
 
         [

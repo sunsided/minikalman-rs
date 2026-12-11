@@ -120,24 +120,27 @@ solution exceeds `1e-12`, or if its RTS smoother and batch smoother differ by mo
 
 ### 3. Statistical consistency (`consistency.rs`, `f64`)
 
-For each of `cv` (KF), `radar` (EKF) and `pendulum` (UKF), 100 Monte Carlo runs of 50 steps
+For each of `cv` (KF), `radar` (EKF), `pendulum` (UKF) and an SO(3) attitude observed through two
+alternating directions (`ManifoldKalman` with `So3`), 100 Monte Carlo runs of 50 steps
 draw the initial truth from `N(x₀, P₀)`, process noise from the filter's own `Q` and
 measurement noise from its `R`.
 
 - **NEES** `eᵀP⁻¹e` of `n` states, averaged over the 100 runs at steps 20, 30, 40 and 50,
   must lie in the two-sided `χ²(100·n)/100` interval at `α/4` each (Bonferroni):
-  `[1.349, 2.816]` for `n = 2`, `[3.046, 5.119]` for `n = 4`. NEES is correlated over time,
+  `[1.349, 2.816]` for `n = 2`, `[2.185, 3.981]` for `n = 3`, `[3.046, 5.119]` for `n = 4`. NEES is correlated over time,
   so it is not pooled over steps. Steps before 20 are not tested: with the checks at
   step 10, the UKF failed 2 of 40 seeds there, during the transient from its large initial
   uncertainty.
 - **NIS** of `m` measurements, averaged over all runs and steps, must lie in the two-sided
-  `χ²(5000·m)/5000` interval: `[0.935, 1.067]` for `m = 1`, `[1.908, 2.094]` for `m = 2`.
+  `χ²(5000·m)/5000` interval: `[0.935, 1.067]` for `m = 1`, `[1.908, 2.094]` for `m = 2`,
+  `[2.887, 3.115]` for `m = 3`.
   Innovations are white, so pooling is valid.
 
 With `α = 10⁻³` per test, a correct linear filter fails one scenario with probability at most
 `2·10⁻³` for a random seed. The seed is fixed, so CI is deterministic. For the EKF and UKF
 the bounds are an approximation, since their errors are not exactly Gaussian. Across 300
-seeds (`MINIKALMAN_CONFORMANCE_SEED=1..300`) the KF and the EKF never failed. The UKF failed
+seeds (`MINIKALMAN_CONFORMANCE_SEED=1..300`) the KF and the EKF never failed, and the attitude
+filter failed once. The UKF failed
 13 times (4.3 %), mostly on the NEES at step 20, so it is slightly overconfident on this
 model. The bounds come from `scipy.stats.chi2` and live in `reference.rs` (`chi2` module).
 
@@ -235,8 +238,6 @@ The features in progress plug in like this:
   construction, so the useful test is the reference comparison in `f32` and fixed point.
 - **UD filter (#111)**: `U×D×Uᵀ` must reproduce the `cv` reference, with a fixed-point
   tolerance at least as tight as the regular filter's.
-- **Invariant EKF example (#112)**: a Monte Carlo NEES check on its Lie-group model in
-  `monte_carlo.rs`, with an empirical band like the EKF's.
 
 ## Follow-ups
 

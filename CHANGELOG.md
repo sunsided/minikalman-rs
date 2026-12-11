@@ -13,6 +13,11 @@ This project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   (one required method) to use your own state type; `[T; N]` implements it as a vector space. It
   works in fixed point and on every storage the extended filter supports. The `se2-iekf` example now
   uses it.
+- Added `manifold::So2` (planar headings) and `manifold::So3` (3-D attitudes as unit quaternions) as
+  ready-made states for `ManifoldKalman`. They are ordinary implementations of `Manifold`, so you
+  can combine them in a struct or replace them. `So3` needs `f32` or `f64` with a float backend,
+  through the new `matrix::Trigonometry` trait; `So2` also works in fixed point. The
+  `attitude-eskf` and `gnss-ins` examples now use `ManifoldKalman`.
 - Added `manifold::reset_covariance_block` for resetting one curved block of a larger covariance.
 
 ## [0.9.1] - 2026-11-24

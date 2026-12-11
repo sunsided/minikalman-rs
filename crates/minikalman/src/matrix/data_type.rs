@@ -65,6 +65,19 @@ pub trait Logarithm: MatrixDataType {
     fn logarithm(self) -> Self;
 }
 
+/// The trigonometric functions of a [`MatrixDataType`], for
+/// [`So2`](crate::manifold::So2) and [`So3`](crate::manifold::So3).
+///
+/// Implemented for `f32` and `f64` with a float backend (`std`, `libm` or `micromath`), but not
+/// for the fixed-point types. The filters do not need it, only the rotation types do.
+pub trait Trigonometry: MatrixDataType {
+    /// Calculates `(sin(self), cos(self))` of an angle in radians.
+    fn sine_cosine(self) -> (Self, Self);
+
+    /// Calculates the angle of the point `(x, self)` in `[−π, π]` radians, i.e. `atan2(self, x)`.
+    fn arctangent2(self, x: Self) -> Self;
+}
+
 /// Auto-implementation of [`MatrixDataTypeBase`].
 impl<T> MatrixDataTypeBase for T where
     T: Add<T, Output = T>
@@ -253,6 +266,77 @@ impl Logarithm for f64 {
         #[cfg(all(feature = "micromath", not(any(feature = "std", feature = "libm"))))]
         {
             micromath::F32Ext::ln(self as f32) as f64
+        }
+    }
+}
+
+#[cfg(any(feature = "std", feature = "libm", feature = "micromath"))]
+impl Trigonometry for f32 {
+    /// Calculates sine and cosine; approximate with `micromath`.
+    fn sine_cosine(self) -> (Self, Self) {
+        #[cfg(feature = "std")]
+        {
+            self.sin_cos()
+        }
+        #[cfg(all(feature = "libm", not(feature = "std")))]
+        {
+            libm::sincosf(self)
+        }
+        #[cfg(all(feature = "micromath", not(any(feature = "std", feature = "libm"))))]
+        {
+            micromath::F32Ext::sin_cos(self)
+        }
+    }
+
+    /// Calculates `atan2(self, x)`; approximate with `micromath`.
+    fn arctangent2(self, x: Self) -> Self {
+        #[cfg(feature = "std")]
+        {
+            self.atan2(x)
+        }
+        #[cfg(all(feature = "libm", not(feature = "std")))]
+        {
+            libm::atan2f(self, x)
+        }
+        #[cfg(all(feature = "micromath", not(any(feature = "std", feature = "libm"))))]
+        {
+            micromath::F32Ext::atan2(self, x)
+        }
+    }
+}
+
+#[cfg(any(feature = "std", feature = "libm", feature = "micromath"))]
+impl Trigonometry for f64 {
+    /// Calculates sine and cosine; with `micromath` in `f32`, and approximate.
+    fn sine_cosine(self) -> (Self, Self) {
+        #[cfg(feature = "std")]
+        {
+            self.sin_cos()
+        }
+        #[cfg(all(feature = "libm", not(feature = "std")))]
+        {
+            libm::sincos(self)
+        }
+        #[cfg(all(feature = "micromath", not(any(feature = "std", feature = "libm"))))]
+        {
+            let (sin, cos) = micromath::F32Ext::sin_cos(self as f32);
+            (sin as f64, cos as f64)
+        }
+    }
+
+    /// Calculates `atan2(self, x)`; with `micromath` in `f32`, and approximate.
+    fn arctangent2(self, x: Self) -> Self {
+        #[cfg(feature = "std")]
+        {
+            self.atan2(x)
+        }
+        #[cfg(all(feature = "libm", not(feature = "std")))]
+        {
+            libm::atan2(self, x)
+        }
+        #[cfg(all(feature = "micromath", not(any(feature = "std", feature = "libm"))))]
+        {
+            micromath::F32Ext::atan2(self as f32, x as f32) as f64
         }
     }
 }

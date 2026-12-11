@@ -415,7 +415,7 @@ def emit_chi2(e):
     e.usize("STEPS", MC_STEPS, "Predict-correct steps per run.")
     e.scalar("ALPHA", MC_ALPHA, "False-failure probability of each test for a consistent filter.")
     e.usizes("NEES_STEPS", MC_NEES_STEPS, "Steps (1-based) at which the run-averaged NEES is tested.")
-    for name, n in (("NEES2", 2), ("NEES4", 4)):
+    for name, n in (("NEES2", 2), ("NEES3", 3), ("NEES4", 4)):
         dof = MC_RUNS * n
         lo = chi2.ppf(nees_alpha / 2.0, dof) / MC_RUNS
         hi = chi2.ppf(1.0 - nees_alpha / 2.0, dof) / MC_RUNS
@@ -425,7 +425,7 @@ def emit_chi2(e):
             f"Bounds of the NEES of {n} states averaged over the runs at one step: "
             f"`chi2({dof})/{MC_RUNS}` at `α/{len(MC_NEES_STEPS)}` (Bonferroni).",
         )
-    for name, m in (("NIS1", 1), ("NIS2", 2)):
+    for name, m in (("NIS1", 1), ("NIS2", 2), ("NIS3", 3)):
         dof = MC_RUNS * MC_STEPS * m
         lo = chi2.ppf(MC_ALPHA / 2.0, dof) / (MC_RUNS * MC_STEPS)
         hi = chi2.ppf(1.0 - MC_ALPHA / 2.0, dof) / (MC_RUNS * MC_STEPS)

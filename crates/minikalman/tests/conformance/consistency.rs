@@ -10,7 +10,7 @@
 //! seed is fixed ([`DEFAULT_SEED`](crate::monte_carlo::DEFAULT_SEED)), so CI is deterministic;
 //! set `MINIKALMAN_CONFORMANCE_SEED` to try others.
 //!
-//! The EKF and UKF scenarios are mildly nonlinear, where the bounds hold only approximately:
+//! The EKF, UKF and attitude scenarios are mildly nonlinear, where the bounds hold only approximately:
 //! a failure there is a strong hint, not a proof, of a defect.
 
 use crate::monte_carlo::{self, Metrics, seed};
@@ -61,4 +61,11 @@ fn extended_radar_is_consistent() {
 fn unscented_pendulum_is_consistent() {
     let metrics = monte_carlo::unscented_pendulum(seed());
     assert_consistent("ukf pendulum", &metrics, chi2::NEES2, chi2::NIS1);
+}
+
+/// The manifold filter on an SO(3) attitude has NEES and NIS inside the chi-square bounds.
+#[test]
+fn manifold_attitude_is_consistent() {
+    let metrics = monte_carlo::manifold_attitude(seed());
+    assert_consistent("manifold attitude", &metrics, chi2::NEES3, chi2::NIS3);
 }

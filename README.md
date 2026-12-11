@@ -829,10 +829,11 @@ For attitudes and poses, which live on a Lie group rather than in a vector space
 [`ManifoldKalman`](https://docs.rs/minikalman/latest/minikalman/manifold/index.html). It owns the
 state in whatever type you keep it, estimates a small error around it, and moves that error into the
 state after each correction. Your type only has to implement the `Manifold` trait, which has one
-required method. The [`se2-iekf`] example does this for a planar pose on SE(2).
+required method. Implementations for headings (`So2`) and 3-D attitudes (`So3`, a unit quaternion)
+are included, and you can combine or replace them. The [`se2-iekf`] example brings its own type
+for a planar pose on SE(2).
 
-The same filter can be written by hand on the extended filter, see "Filtering on manifolds" in the
-crate docs. The [`attitude-eskf`] example applies it to an IMU: a quaternion error-state
+The [`attitude-eskf`] example applies the filter to an IMU: a quaternion error-state
 filter in `f32` without allocation (six states, 1448 bytes of storage), with gyro prediction
 at a varying time step, an accelerometer tilt update gated by its NIS so that dynamic
 acceleration is rejected (where a ±10 % `|a|` window lets a 3 m/s² turn through), and an

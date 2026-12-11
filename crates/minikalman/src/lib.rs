@@ -655,7 +655,8 @@ pub mod square_root {
 /// Lie algebra, with `X = X̂·Exp(ξ)` (or `Exp(ξ)·X̂`).
 ///
 /// **Use [`ManifoldKalman`](manifold::ManifoldKalman) for this.** It owns `X̂`, which can be any
-/// type that implements [`Manifold`](manifold::Manifold), and runs the steps below itself. They
+/// type that implements [`Manifold`](manifold::Manifold), and runs the steps below itself.
+/// [`So2`](manifold::So2) and [`So3`](manifold::So3) are included. The steps
 /// describe what it does on top of [`ExtendedKalman`](extended::ExtendedKalman), and how to do
 /// the same by hand if the nominal state has to stay outside the filter, with `ξ` as `x`:
 #[doc = diagram!("extended-error-state.mmd", "nominal", "inject")]
@@ -694,8 +695,8 @@ pub mod square_root {
 /// error. Both converge there; with the default seed the invariant filter keeps its heading
 /// within 5° after about 21 s, the plain EKF after about 46 s.
 ///
-/// The `attitude-eskf` example (`examples/attitude_eskf.rs`) runs the error-state form on
-/// SO(3): a nominal quaternion `q̂ ← q̂ ⊗ Exp((ω − b̂)·Δt)` propagated with the gyro at a
+/// The `attitude-eskf` example (`examples/attitude_eskf.rs`) runs `ManifoldKalman` on
+/// `So3` and a gyro bias: a nominal quaternion `q̂ ← q̂ ⊗ Exp((ω − b̂)·Δt)` propagated with the gyro at a
 /// varying `Δt`, the error `(δθ, δb)` of attitude and gyro bias in an `f32` filter of six
 /// states on inline storage (1448 bytes), an accelerometer tilt update with
 /// `H = [[f̂]× 0]` gated by its NIS through `set_gate`, and an external heading. It shows why

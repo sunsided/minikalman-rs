@@ -38,6 +38,9 @@ macro_rules! label {
     };
 }
 
+#[cfg(feature = "manifold")]
+pub mod manifold;
+
 /// Attitude states: `δθ` (3) and `δb_g` (3).
 const ATT_N: usize = 6;
 
