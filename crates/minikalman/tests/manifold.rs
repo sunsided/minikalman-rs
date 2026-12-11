@@ -181,6 +181,69 @@ fn matches_extended_in_fixed_point() {
     assert_matches_extended::<I16F16>(Method::Robust, None, 1e-2);
 }
 
+/// The filter can be configured through the wrapper alone, and adapts `Q` as the plain EKF does
+/// although its error is zeroed after every correction.
+#[cfg(any(feature = "std", feature = "libm", feature = "micromath"))]
+#[test]
+fn settings_and_process_noise_adaptation_match_extended() {
+    let (mut plain_storage, mut manifold_storage) =
+        (FilterStorage::new(0.0), FilterStorage::new(0.0));
+    let mut sensor_storage = ObservationStorage::<2, 1, f32>::new(0.0);
+    let adaptation = NoiseAdaptation {
+        forgetting: 0.8,
+        floor: 1e-4,
+    };
+
+    let mut plain = plain_storage.build();
+    set_up_filter::<f32>(&mut plain);
+    plain.set_process_noise_adaptation(Some(adaptation));
+
+    let mut manifold = ManifoldKalman::new(manifold_storage.build(), [9.0; 2]);
+    manifold.state_transition_jacobian_mut().apply(|a| {
+        a.make_identity();
+        a.set_at(0, 1, num(DELTA_T));
+    });
+    manifold.estimate_covariance_mut().make_scalar(4.0);
+    manifold.direct_process_noise_mut().make_scalar(0.01);
+    manifold.set_process_noise_adaptation(Some(adaptation));
+    *manifold.nominal_mut() = [0.0; 2];
+
+    assert_eq!(manifold.states(), 2);
+    assert_eq!(manifold.state_transition_jacobian().get_at(0, 1), 0.5);
+    assert_eq!(
+        manifold.process_noise_adaptation().map(|a| a.forgetting),
+        Some(0.8)
+    );
+
+    let mut sensor = sensor_storage.build();
+    sensor.observation_jacobian_matrix_mut().set_at(0, 0, 1.0);
+    sensor.measurement_noise_covariance_mut().make_scalar(0.25);
+
+    for z in MEASUREMENTS {
+        plain.predict_nonlinear(|x, next| {
+            next.set_row(0, x.get_row(0) + 0.5 * x.get_row(1));
+            next.set_row(1, x.get_row(1));
+        });
+        manifold.predict(|x| x[0] += 0.5 * x[1]);
+
+        sensor.measurement_vector_mut().set_row(0, num(z));
+        plain.correct_nonlinear(&mut sensor, |x, h| h.set_row(0, x.get_row(0)));
+        manifold.correct(&mut sensor, |x, h| h.set_row(0, x[0]));
+    }
+
+    let (adapted, expected) = (
+        manifold.direct_process_noise(),
+        plain.direct_process_noise(),
+    );
+    assert!((expected.get_at(0, 0) - 0.01).abs() > 1e-3, "Q must adapt");
+    for r in 0..2 {
+        assert_close(manifold.nominal()[r], plain.state_vector().get_row(r), 1e-5);
+        for c in 0..2 {
+            assert_close(adapted.get_at(r, c), expected.get_at(r, c), 1e-5);
+        }
+    }
+}
+
 /// How the filter calls the [`Manifold`](minikalman::manifold::Manifold) methods of its state.
 #[cfg(any(feature = "std", feature = "libm", feature = "micromath"))]
 mod injection {
