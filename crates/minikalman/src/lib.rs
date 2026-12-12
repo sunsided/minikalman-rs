@@ -355,6 +355,13 @@
 //! [`predict`](regular::RegularKalman::predict) with the dense matrix (when nothing overflows; its
 //! docs list the caveats and give the mapping from `(φ, θ, σ²)` to `A`, `Q`, `H` and `R`).
 //!
+//! ### Models of Different Size
+//!
+//! The likelihood also selects the order of a model, and with it the number of states. The
+//! [`dynamic`] module has a filter whose size is a runtime value, and explains when a fixed-size
+//! filter does the job as well. The `seasonal-period` example finds the period of a time series
+//! this way.
+//!
 //! ## `no_std` Example
 //!
 //! Systems without the liberty of heap allocation can use the storage types:
@@ -488,6 +495,7 @@ pub mod angles;
 pub mod buffers;
 mod controls;
 pub mod delayed;
+pub mod dynamic;
 mod filter_macro;
 mod kalman;
 pub mod manifold;
