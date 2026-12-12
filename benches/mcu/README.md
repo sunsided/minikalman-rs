@@ -212,10 +212,10 @@ from its `capture` to its delayed correction:
 | `idle_predict` | 27 230 | 9 776 | 337 838 | 327 943 |
 | `pending_predict` | 45 319 (+66 %) | 14 333 (+47 %) | 557 197 (+65 %) | 542 349 (+65 %) |
 | `idle_correct_baro` | 7 025 | 2 881 | 100 582 | 97 456 |
-| `pending_correct_baro` | 10 313 (+47 %) | 5 109 (+77 %) | 188 466 (+87 %) | 167 773 (+72 %) |
+| `pending_correct_baro` | 10 323 (+47 %) | 5 139 (+78 %) | 188 474 (+87 %) | 167 651 (+72 %) |
 | `capture` | 1 545 | 687 | 1 855 | 738 |
 | `correct_gnss`, plain filter | 42 165 | 12 213 | 628 928 | 599 815 |
-| `correct_gnss_delayed` | 62 424 (+48 %) | 17 890 (+46 %) | 915 666 (+46 %) | 854 816 (+43 %) |
+| `correct_gnss_delayed` | 62 424 (+48 %) | 17 890 (+46 %) | 915 755 (+46 %) | 854 817 (+43 %) |
 
 The worst tick is the one in which the fix arrives: a pending prediction and the delayed correction
 take 107 743 instructions on the M4F at `"s"` and 32 223 at `3`, plus `pending_correct_baro` for each

@@ -63,6 +63,12 @@
 //! corrections in between were linearized and gated with the older estimate, and the adaptation of
 //! `Q` and `R`, if enabled, has seen them in a different order.
 //!
+//! The [`CovarianceUpdate`](crate::regular::CovarianceUpdate) of an observation applies to the state
+//! it measures: the current one in time, the snapshot when delayed. The covariance of the other one
+//! always becomes `P − W·S⁻¹·Wᵀ` with its correlation `W` to the measurement. That is equal up to
+//! rounding and keeps `P` symmetric, but as with the standard form, rounding can make an
+//! ill-conditioned `P` indefinite.
+//!
 //! ## Requirements
 //!
 //! - **You must know when the measurement is taken**, before the next prediction, e.g. from the pulse
@@ -90,7 +96,7 @@
 //! | Operation | Nothing pending | Pending |
 //! |---|---:|---:|
 //! | Prediction | 9 776 | 14 333 |
-//! | Correction with 1 measurement | 2 881 | 5 109 |
+//! | Correction with 1 measurement | 2 881 | 5 139 |
 //! | Correction with 5 measurements, delayed | 12 213 (in time) | 17 890 |
 //!
 //! `benches/mcu/README.md` in the repository has the counts for `"s"` and for the Cortex-M0+.

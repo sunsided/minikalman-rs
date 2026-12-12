@@ -127,7 +127,8 @@ impl<'a, const STATES: usize, T, F> DelayedKalman<'a, STATES, T, F> {
         M: KalmanFilterObservationCorrectionTerms<STATES, OBSERVATIONS, T>,
     {
         if self.is_pending && status.is_applied() {
-            self.snapshot
+            self.is_pending = self
+                .snapshot
                 .follow_correction(&measurement.correction_terms());
         }
 

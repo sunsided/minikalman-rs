@@ -60,39 +60,45 @@ where
 
     /// Follows an applied correction of the current state: corrects the snapshot through its
     /// correlation with it, then updates `C ← C − C·Hᵀ·Kᵀ`.
+    ///
+    /// Returns `false` if `S` is not positive definite. The snapshot then no longer matches the
+    /// current state and must be released.
+    #[must_use = "the snapshot must be released if this returns `false`"]
     #[allow(non_snake_case)]
     pub(super) fn follow_correction<const OBSERVATIONS: usize>(
         &mut self,
         terms: &CorrectionTerms<'_, STATES, OBSERVATIONS, T>,
-    ) {
+    ) -> bool {
         let mut CHt = [[T::zero(); OBSERVATIONS]; STATES];
         self.C.mult_transb(
             &terms.H,
             &mut MatrixDataMut::<STATES, OBSERVATIONS, T>::new(CHt.as_flattened_mut()),
         );
 
+        subtract_product_transposed(&CHt, terms.K.as_slice(), self.C.as_mut_slice());
         correct_correlated(
             terms,
             &CHt,
             AsMatrixMut::as_matrix_mut(&mut self.x),
             EstimateCovarianceMatrix::as_matrix_mut(&mut self.P),
-        );
-        subtract_product_transposed(&CHt, terms.K.as_slice(), self.C.as_mut_slice());
+        )
     }
 
     /// Corrects the current state `x` and its covariance `P` through their correlation with the
     /// snapshot, to which the measurement behind `terms` was applied.
     ///
-    /// `C` is out of date afterwards, so the snapshot must not be used again.
+    /// `C` is out of date afterwards, so the snapshot must not be used again. Returns `false`,
+    /// leaving `x` and `P` unchanged, if `S` is not positive definite.
+    #[must_use = "the current state was not corrected if this returns `false`"]
     #[allow(non_snake_case)]
     pub(super) fn correct_current<const OBSERVATIONS: usize>(
         &self,
         terms: &CorrectionTerms<'_, STATES, OBSERVATIONS, T>,
         x: &mut impl MatrixMut<STATES, 1, T>,
         P: &mut impl MatrixMut<STATES, STATES, T>,
-    ) {
+    ) -> bool {
         let CtHt = transposed_product(self.C.as_slice(), terms.H.as_slice());
-        correct_correlated(terms, &CtHt, x, P);
+        correct_correlated(terms, &CtHt, x, P)
     }
 }
 
@@ -102,20 +108,26 @@ where
 /// `W` is the covariance of `x` with the predicted measurement: `Cov(x, x_m)·Hᵀ` for the measured
 /// state `x_m`. With `W = P·Hᵀ`, this is the ordinary correction. `P` is updated in its lower
 /// triangle and mirrored, so it stays symmetric.
+///
+/// Returns `false`, leaving `x` and `P` unchanged, if `S` is not positive definite. The
+/// observations of this crate rule that out, because they factored the same `S` to get the gain.
+/// Other implementations of
+/// [`KalmanFilterObservationCorrectionTerms`](crate::kalman::KalmanFilterObservationCorrectionTerms)
+/// may not.
 #[allow(non_snake_case)]
 fn correct_correlated<const STATES: usize, const OBSERVATIONS: usize, T>(
     terms: &CorrectionTerms<'_, STATES, OBSERVATIONS, T>,
     W: &[[T; OBSERVATIONS]; STATES],
     x: &mut impl MatrixMut<STATES, 1, T>,
     P: &mut impl MatrixMut<STATES, STATES, T>,
-) where
+) -> bool
+where
     T: MatrixDataType,
 {
     let mut scratch = [[T::zero(); OBSERVATIONS]; OBSERVATIONS];
     let mut scratch = MatrixDataMut::new(scratch.as_flattened_mut());
     let Some(factor) = InnovationFactor::new(&terms.S, &mut scratch) else {
-        // Unreachable: the measurement was applied, for which the same S was factored before.
-        return;
+        return false;
     };
 
     // Slices of the static length, so that the loops need no bounds checks.
@@ -132,6 +144,8 @@ fn correct_correlated<const STATES: usize, const OBSERVATIONS: usize, T>(
             p[j * STATES + i] = value;
         }
     }
+
+    true
 }
 
 /// Returns `Cᵀ·Hᵀ` for the row-major `C` (`STATES × STATES`) and `H` (`OBSERVATIONS × STATES`).
@@ -179,4 +193,33 @@ where
     T: MatrixDataType,
 {
     a.iter().zip(b).map(|(&a, &b)| a * b).sum()
+}
+
+#[cfg(all(test, any(feature = "std", feature = "libm")))]
+mod tests {
+    use super::*;
+    use crate::matrix::{MatrixData, MatrixDataRef};
+
+    /// An `S` that is not positive definite leaves the estimate alone and is reported, for an
+    /// observation that hands out other terms than it used.
+    #[test]
+    fn an_unusable_innovation_covariance_is_reported() {
+        let terms = CorrectionTerms::<'_, 1, 1, f32> {
+            H: MatrixDataRef::new(&[1.0]),
+            y: MatrixDataRef::new(&[1.0]),
+            S: MatrixDataRef::new(&[0.0]),
+            K: MatrixDataRef::new(&[0.5]),
+        };
+        let (mut x, mut p) = ([2.0], [3.0]);
+
+        let is_corrected = correct_correlated(
+            &terms,
+            &[[1.0]],
+            &mut MatrixData::new_mut::<1, 1, f32>(&mut x),
+            &mut MatrixData::new_mut::<1, 1, f32>(&mut p),
+        );
+
+        assert!(!is_corrected);
+        assert_eq!((x, p), ([2.0], [3.0]));
+    }
 }

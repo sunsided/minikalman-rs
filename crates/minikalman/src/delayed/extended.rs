@@ -317,12 +317,16 @@ where
         M: KalmanFilterObservationCorrectionTerms<STATES, OBSERVATIONS, T>,
     {
         self.is_pending = false;
-        if status.is_applied() {
-            let (x, p) = self.filter.state_and_covariance_mut();
-            self.snapshot
-                .correct_current(&measurement.correction_terms(), x, p);
+        if !status.is_applied() {
+            return status;
         }
 
-        status
+        let (x, p) = self.filter.state_and_covariance_mut();
+        let terms = measurement.correction_terms();
+        if self.snapshot.correct_current(&terms, x, p) {
+            status
+        } else {
+            CorrectionStatus::NotPositiveDefinite
+        }
     }
 }
