@@ -159,7 +159,7 @@ where
     let p = &mut P.as_mut_slice()[..STATES * STATES];
     for i in 0..STATES {
         let mut gain = W[i];
-        factor.solve_row(&mut gain);
+        factor.solve_row(&mut gain, &scratch);
         x[i] += dot(&gain, terms.y.as_slice());
 
         for j in 0..=i {
