@@ -506,4 +506,302 @@ mod f64_only {
     fn a_rejected_prediction_leaves_the_snapshot_alone() {
         assert_eq!(run_pendulum(15, true), run_pendulum(15, false));
     }
+
+    /// How a correction is called: which of the `_with` and `_in` variants.
+    #[derive(Clone, Copy, Debug)]
+    struct Variant {
+        /// Measure a full turn too much and let `fix` remove it from the innovation.
+        fix: bool,
+        /// Use lean observations with a shared scratch.
+        lean: bool,
+    }
+
+    /// All four variants, the plain call first.
+    const VARIANTS: [Variant; 4] = [
+        Variant {
+            fix: false,
+            lean: false,
+        },
+        Variant {
+            fix: true,
+            lean: false,
+        },
+        Variant {
+            fix: false,
+            lean: true,
+        },
+        Variant {
+            fix: true,
+            lean: true,
+        },
+    ];
+
+    impl Variant {
+        /// Returns the measurement to report for the value `z`.
+        fn measured(self, z: f64) -> f64 {
+            if self.fix { z + 360.0 } else { z }
+        }
+    }
+
+    /// Removes the turn that [`Variant::measured`] added.
+    fn unwrap_turn(y: &mut [f64]) {
+        y[0] -= 360.0;
+    }
+
+    /// Asserts that `run` gives the same estimate for all variants, up to the rounding of the turn.
+    fn assert_variants_agree(run: impl Fn(Variant) -> Estimate) {
+        let expected = run(VARIANTS[0]);
+        for variant in &VARIANTS[1..] {
+            let distance = distance(&run(*variant), &expected);
+            assert!(distance < 1e-12, "{variant:?}: off by {distance:e}");
+        }
+    }
+
+    /// Returns the measured state, `R` and `z` of the late or the prompt scalar measurement.
+    fn scalar_model(is_late: bool) -> (usize, f64, f64) {
+        if is_late {
+            (0, 0.1, 0.7)
+        } else {
+            (2, 0.15, 0.4)
+        }
+    }
+
+    /// Corrects the regular filter with one prompt and one late measurement, in one variant.
+    fn run_regular_variant(variant: Variant) -> Estimate {
+        let mut result = None;
+        with_pending(|filter, _, _| {
+            let mut scratch = CorrectionScratch::<N, 1, f64>::new(0.0);
+            for is_late in [false, true] {
+                let (state, r, z) = scalar_model(is_late);
+                let mut storage = ObservationStorage::<N, 1, f64>::new(0.0);
+                let mut lean_storage = LeanObservationStorage::<N, 1, f64>::new(0.0);
+                let mut observation = storage.build();
+                observation.observation_matrix_mut().set_at(0, state, 1.0);
+                observation
+                    .measurement_noise_covariance_mut()
+                    .set_at(0, 0, r);
+                observation
+                    .measurement_vector_mut()
+                    .set_at(0, 0, variant.measured(z));
+                let mut lean = lean_storage.build();
+                lean.observation_matrix_mut().set_at(0, state, 1.0);
+                lean.measurement_noise_covariance_mut().set_at(0, 0, r);
+                lean.measurement_vector_mut()
+                    .set_at(0, 0, variant.measured(z));
+
+                let (o, l, t) = (&mut observation, &mut lean, &mut scratch);
+                let status = match (is_late, variant.lean, variant.fix) {
+                    (false, false, false) => filter.correct(o),
+                    (false, false, true) => filter.correct_with(o, unwrap_turn),
+                    (false, true, false) => filter.correct_in(l, t),
+                    (false, true, true) => filter.correct_with_in(l, t, unwrap_turn),
+                    (true, false, false) => filter.correct_delayed(o),
+                    (true, false, true) => filter.correct_delayed_with(o, unwrap_turn),
+                    (true, true, false) => filter.correct_delayed_in(l, t),
+                    (true, true, true) => filter.correct_delayed_with_in(l, t, unwrap_turn),
+                };
+                assert!(status.is_applied(), "{variant:?}");
+            }
+            result = Some(estimate(filter.filter()));
+        });
+
+        result.expect("set above")
+    }
+
+    #[test]
+    fn the_variants_of_the_regular_corrections_agree() {
+        assert_variants_agree(run_regular_variant);
+    }
+
+    /// Corrects the extended filter with one prompt and one late measurement, in one variant.
+    /// The measurements are `sin` of a state.
+    fn run_extended_variant(variant: Variant) -> Estimate {
+        let mut storage = extended::FilterStorage::<N, f64>::new(0.0);
+        let mut snapshot_storage = SnapshotStorage::<N, f64>::new(0.0);
+        let mut filter = storage.build();
+        filter.state_vector_mut().set_row(0, 0.3);
+        filter.estimate_covariance_mut().make_scalar(0.5);
+        let mut filter = DelayedKalman::new(filter, snapshot_storage.build());
+        filter
+            .state_transition_jacobian_mut()
+            .apply(|a| write_transition(1, a));
+        filter.direct_process_noise_mut().make_scalar(0.02);
+        filter.capture();
+        filter.predict_nonlinear(|x, next| {
+            next.set_row(0, x[0] + 0.15 * x[1]);
+            next.set_row(1, -0.2 * x[0] + 0.9 * x[1] + 0.15 * x[2]);
+            next.set_row(2, 0.1 * x[0] + 0.8 * x[2]);
+        });
+
+        let mut scratch = extended::CorrectionScratch::<N, 1, f64>::new(0.0);
+        for is_late in [false, true] {
+            let (state, r, z) = scalar_model(is_late);
+            let angle = if is_late {
+                filter.snapshot_state().expect("captured above")[state]
+            } else {
+                filter.state_vector()[state]
+            };
+            let mut storage = extended::ObservationStorage::<N, 1, f64>::new(0.0);
+            let mut lean_storage = extended::LeanObservationStorage::<N, 1, f64>::new(0.0);
+            let mut observation = storage.build();
+            observation
+                .observation_jacobian_matrix_mut()
+                .set_at(0, state, angle.cos());
+            observation
+                .measurement_noise_covariance_mut()
+                .set_at(0, 0, r);
+            observation
+                .measurement_vector_mut()
+                .set_at(0, 0, variant.measured(z));
+            let mut lean = lean_storage.build();
+            lean.observation_jacobian_matrix_mut()
+                .set_at(0, state, angle.cos());
+            lean.measurement_noise_covariance_mut().set_at(0, 0, r);
+            lean.measurement_vector_mut()
+                .set_at(0, 0, variant.measured(z));
+
+            let (o, l, t) = (&mut observation, &mut lean, &mut scratch);
+            let status = match (is_late, variant.lean, variant.fix) {
+                (false, false, false) => {
+                    filter.correct_nonlinear(o, |x, z| z.set_row(0, x[state].sin()))
+                }
+                (false, false, true) => filter.correct_nonlinear_with(
+                    o,
+                    |x, z| z.set_row(0, x[state].sin()),
+                    unwrap_turn,
+                ),
+                (false, true, false) => {
+                    filter.correct_nonlinear_in(l, t, |x, z| z.set_row(0, x[state].sin()))
+                }
+                (false, true, true) => filter.correct_nonlinear_with_in(
+                    l,
+                    t,
+                    |x, z| z.set_row(0, x[state].sin()),
+                    unwrap_turn,
+                ),
+                (true, false, false) => {
+                    filter.correct_nonlinear_delayed(o, |x, z| z.set_row(0, x[state].sin()))
+                }
+                (true, false, true) => filter.correct_nonlinear_delayed_with(
+                    o,
+                    |x, z| z.set_row(0, x[state].sin()),
+                    unwrap_turn,
+                ),
+                (true, true, false) => {
+                    filter.correct_nonlinear_delayed_in(l, t, |x, z| z.set_row(0, x[state].sin()))
+                }
+                (true, true, true) => filter.correct_nonlinear_delayed_with_in(
+                    l,
+                    t,
+                    |x, z| z.set_row(0, x[state].sin()),
+                    unwrap_turn,
+                ),
+            };
+            assert!(status.is_applied(), "{variant:?}");
+        }
+
+        let (x, p) = (filter.state_vector(), filter.estimate_covariance());
+        (
+            core::array::from_fn(|i| x.get_at(i, 0)),
+            core::array::from_fn(|i| core::array::from_fn(|j| p.get_at(i, j))),
+        )
+    }
+
+    #[test]
+    fn the_variants_of_the_extended_corrections_agree() {
+        assert_variants_agree(run_extended_variant);
+    }
+
+    #[test]
+    fn without_a_snapshot_the_extended_filter_does_not_change() {
+        let mut storage = extended::FilterStorage::<1, f64>::new(1.0);
+        let mut snapshot_storage = SnapshotStorage::<1, f64>::new(0.0);
+        let mut observation_storage = extended::ObservationStorage::<1, 1, f64>::new(1.0);
+        let mut lean_storage = extended::LeanObservationStorage::<1, 1, f64>::new(1.0);
+        let mut scratch = extended::CorrectionScratch::<1, 1, f64>::new(0.0);
+        let mut filter = DelayedKalman::new(storage.build(), snapshot_storage.build());
+
+        let status = filter.correct_nonlinear_delayed(&mut observation_storage.build(), |x, z| {
+            z.set_row(0, x[0]);
+        });
+        assert_eq!(status, CorrectionStatus::NoSnapshot);
+        let status =
+            filter.correct_nonlinear_delayed_in(&mut lean_storage.build(), &mut scratch, |x, z| {
+                z.set_row(0, x[0])
+            });
+        assert_eq!(status, CorrectionStatus::NoSnapshot);
+        assert_eq!(filter.state_vector()[0], 1.0);
+        assert_eq!(filter.estimate_covariance().get_at(0, 0), 1.0);
+    }
+
+    /// Without a delay, the covariance form and the noise adaptation of the observation do what they
+    /// do in the plain filter, including the adapted `R`.
+    #[test]
+    fn covariance_form_and_noise_adaptation_apply_to_a_delayed_measurement() {
+        let run = |is_delayed: bool, update: CovarianceUpdate| {
+            let mut result = None;
+            with_pending(|filter, late, _| {
+                let r_before = late.measurement_noise_covariance().get_at(0, 0);
+                late.set_covariance_update(update);
+                late.set_noise_adaptation(Some(NoiseAdaptation {
+                    forgetting: 0.9,
+                    floor: 1e-3,
+                }));
+
+                let status = if is_delayed {
+                    filter.capture();
+                    filter.correct_delayed(late)
+                } else {
+                    filter.release().correct(late)
+                };
+
+                assert!(status.is_applied());
+                let r = late.measurement_noise_covariance().get_at(0, 0);
+                assert_ne!(r, r_before, "R must have been adapted");
+                result = Some((estimate(filter.filter()), r));
+            });
+
+            result.expect("set above")
+        };
+
+        for update in [CovarianceUpdate::Standard, CovarianceUpdate::Joseph] {
+            let ((delayed, r_delayed), (plain, r_plain)) = (run(true, update), run(false, update));
+            assert!(distance(&delayed, &plain) < 1e-14, "{update:?}");
+            assert!((r_delayed - r_plain).abs() < 1e-15, "{update:?}");
+        }
+    }
+
+    /// `Q` written through the wrapper and a control input both reach the filter, and the control
+    /// does not disturb a pending snapshot.
+    #[test]
+    fn process_noise_and_controls_reach_the_filter() {
+        let run = |is_delayed: bool| {
+            let mut result = None;
+            with_pending(|filter, late, _| {
+                // `with_pending` ran one prediction; start over with the snapshot taken now.
+                filter.capture();
+                if !is_delayed {
+                    assert!(filter.correct_delayed(late).is_applied());
+                }
+
+                let mut storage = minikalman::regular::ControlStorage::<N, 1, f64>::new(0.0);
+                let mut control = storage.build();
+                control.control_matrix_mut().set_at(1, 0, 1.0);
+                control.control_vector_mut().set_at(0, 0, 2.0);
+                control.process_noise_covariance_mut().set_at(0, 0, 0.3);
+                filter.direct_process_noise_mut().make_scalar(0.5);
+                filter.predict().control(&mut control);
+                assert!(filter.estimate_covariance().get_at(1, 1) > 0.8);
+
+                if is_delayed {
+                    assert!(filter.correct_delayed(late).is_applied());
+                }
+                result = Some(estimate(filter.filter()));
+            });
+
+            result.expect("set above")
+        };
+
+        assert!(distance(&run(true), &run(false)) < 1e-13);
+    }
 }
