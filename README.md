@@ -51,6 +51,8 @@ flowchart LR
     fusion{{"many sensors,<br/>fused independently?"}}
     jacobians{{"Jacobians available,<br/>mild nonlinearity?"}}
     definite{{"P loses definiteness?<br/>(f32, fixed point)"}}
+    size{{"number of states known<br/>only at runtime?"}}
+    dynamic["dynamic<br/>DynamicKalman"]
     regular["regular<br/>RegularKalman"]
     square_root["square_root<br/>SquareRootKalman<br/>(floating point)"]
     information["information<br/>InformationFilter::fuse"]
@@ -75,7 +77,9 @@ flowchart LR
     params -. "yes, y linear in θ" .-> rls
     rls -.->|"θ̂ into A, B each step"| regular
     fusion -- no --> definite
-    definite -- no --> regular
+    definite -- no --> size
+    size -- no --> regular
+    size -- yes --> dynamic
     definite -- yes --> square_root
     definite -- yes --> ud
     fusion -- yes --> information
@@ -115,6 +119,8 @@ targets. The others use the `alloc` builders and follow the order of
 [Which filter do I need?](#which-filter-do-i-need):
 
 - [Regular filter](#targets-with-allocations-std-or-alloc) for linear models
+- [Runtime-sized filter](#number-of-states-known-only-at-runtime) for a number of states that is a
+  variable
 - [Information filter](#information-filter-fusing-sensors) for fusing many independent sensors
 - [UD filter](#ud-filter) for fixed-point or ill-conditioned problems
 - [Fixed-gain (Luenberger) observer](#fixed-gain-luenberger-observer) for a steady-state gain
@@ -476,6 +482,39 @@ let covariance = filter.estimate_covariance();
 assert!((state.get(0, 0) - 42.0).abs() < 1.0);
 assert!((state.get(2, 0) - 50.0).abs() < 1.0); // u[1] = 1 added in each of the 50 steps
 assert!(covariance.get(0, 0) < 1.0);
+```
+
+### Number of states known only at runtime
+
+[`DynamicKalman`](https://docs.rs/minikalman/latest/minikalman/dynamic/index.html) is a linear filter
+whose size is a variable. You provide one slice of `workspace_len(n)` values, and nothing is
+allocated. It is mostly slower than a filter with a fixed size, so use it if the sizes vary a lot,
+for example while selecting a model:
+
+```rust
+use minikalman::dynamic::{DynamicKalman, workspace_len};
+
+let mut workspace = [0.0_f32; workspace_len(8)]; // up to eight states
+
+for n in 1..=8 {
+    let mut filter = DynamicKalman::new(n, &mut workspace).unwrap();
+    for i in 0..n {
+        filter.state_transition_mut()[i * n + i] = 1.0;
+        filter.estimate_covariance_mut()[i * n + i] = 1.0;
+    }
+
+    let h = [1.0; 8];
+    filter.predict();
+    assert!(filter.correct_scalar(&h[..n], 0.5, 0.1).is_applied());
+    println!("{n} states: log-likelihood {}", filter.log_likelihood());
+}
+```
+
+The [`seasonal-period`](https://github.com/sunsided/minikalman-rs/blob/main/crates/minikalman/examples/seasonal_period.rs)
+example finds the period of a time series by trying all of them in one workspace.
+
+```shell
+cargo run --example seasonal-period --features=std
 ```
 
 ### Information filter: fusing sensors
