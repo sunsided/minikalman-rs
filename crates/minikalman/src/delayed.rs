@@ -65,9 +65,9 @@
 //!
 //! ## Requirements
 //!
-//! - **You must know when the measurement is taken**, at the latest one prediction later, e.g. from
-//!   the pulse of a GNSS receiver or the trigger of a camera. A time stamp that only arrives with
-//!   the measurement is too late.
+//! - **You must know when the measurement is taken**, before the next prediction, e.g. from the pulse
+//!   of a GNSS receiver or the trigger of a camera. A time stamp that only arrives with the
+//!   measurement is too late.
 //! - **One measurement can be pending at a time.** A second [`capture`](DelayedKalman::capture)
 //!   replaces the first, so the delay must be shorter than the interval between two measurements.
 //!   Values that share the moment, such as the position and the velocity of one fix, belong into one
