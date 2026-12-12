@@ -114,6 +114,11 @@ injects the error itself, so compare `manifold_step` with `step`, `manifold_imu_
 `imu_step`, and `manifold_correct_gnss` with `correct_gnss` plus `reset`. The results are
 [below](#hand-written-against-manifoldkalman).
 
+With the firmware feature `delayed` (`HEAD_FEATURES=delayed`), the GNSS/INS covariance workload runs
+on `DelayedKalman` (`src/nav_bench/delayed.rs`), with one `F` for all steps and without the nominal
+state. The `idle_*` rows run without a pending fix, the `pending_*` rows with one. The results are
+[below](#delayed-measurements).
+
 The simulated truth rotates at about 1 rad/s and, for the INS, moves at constant velocity;
 the filters start at the truth, and after the measured steps the firmware checks (outside
 the markers) that the attitude error is below 1.1° and the INS position and velocity errors
@@ -196,6 +201,28 @@ moves the other rows slightly, so the hand-written columns differ from the table
 | INS GNSS update and reset, by hand | 43 959 | 12 957 | 680 879 | 640 355 |
 | INS GNSS update, `ManifoldKalman` | 44 505 (+1.2 %) | 13 038 (+0.6 %) | 663 329 (−2.6 %) | 626 694 (−2.1 %) |
 
+### Delayed measurements
+
+Mean instructions per call, all from one run with `HEAD_FEATURES=delayed` (#218). A fix is pending
+from its `capture` to its delayed correction:
+
+| operation | M4F `"s"` | M4F `3` | M0+ `"s"` | M0+ `3` |
+|---|---:|---:|---:|---:|
+| `predict`, plain filter | 27 222 | 9 770 | 345 126 | 335 170 |
+| `idle_predict` | 27 230 | 9 776 | 337 838 | 327 943 |
+| `pending_predict` | 45 319 (+66 %) | 14 333 (+47 %) | 557 197 (+65 %) | 542 349 (+65 %) |
+| `idle_correct_baro` | 7 025 | 2 881 | 100 582 | 97 456 |
+| `pending_correct_baro` | 10 323 (+47 %) | 5 139 (+78 %) | 188 474 (+87 %) | 167 651 (+72 %) |
+| `capture` | 1 545 | 687 | 1 855 | 738 |
+| `correct_gnss`, plain filter | 42 165 | 12 213 | 628 928 | 599 815 |
+| `correct_gnss_delayed` | 62 424 (+48 %) | 17 890 (+46 %) | 915 755 (+46 %) | 854 817 (+43 %) |
+
+The worst tick is the one in which the fix arrives: a pending prediction and the delayed correction
+take 107 743 instructions on the M4F at `"s"` and 32 223 at `3`, plus `pending_correct_baro` for each
+scalar sensor in the same tick. The delay changes neither
+that nor the memory: `SnapshotStorage<12>` takes 1 200 bytes, and `delayed_stack_per_op` is 968 B
+and 996 B on the M4F, and 1 132 B and 1 836 B on the M0+.
+
 ## Reproducing
 
 Requirements: Renode on `PATH` (tested with 1.17.0), a stable Rust toolchain with
@@ -210,6 +237,7 @@ TARGETS=thumbv7em-none-eabihf PROFILES=release TYPES=f32 benches/mcu/run.sh   # 
 TARGETS=thumbv7em-none-eabihf TYPES=sqrt-check benches/mcu/run.sh   # f32 sqrt == libm::sqrtf?
 TYPES="nav nav-libm" benches/mcu/run.sh             # only the navigation workloads
 TYPES=nav HEAD_FEATURES=manifold benches/mcu/run.sh  # plus the same on ManifoldKalman
+TYPES=nav HEAD_FEATURES=delayed benches/mcu/run.sh   # plus delayed GNSS on DelayedKalman
 task bench:mcu
 ```
 

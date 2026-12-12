@@ -3,7 +3,7 @@
 use core::marker::PhantomData;
 
 use crate::kalman::*;
-use crate::matrix::{Matrix, MatrixDataType, MatrixMut, RowMajorSequentialDataMut};
+use crate::matrix::{Matrix, MatrixDataRef, MatrixDataType, MatrixMut, RowMajorSequentialDataMut};
 use crate::observations::scratch::CorrectionScratch;
 use crate::observations::{CovarianceUpdate, NoiseAdaptation};
 
@@ -2197,6 +2197,52 @@ where
             relinearizations,
             max_iterations,
         )
+    }
+}
+
+impl<
+    const STATES: usize,
+    const OBSERVATIONS: usize,
+    T,
+    Z,
+    H,
+    R,
+    Y,
+    S,
+    K,
+    TempSInv,
+    TempHP,
+    TempPHt,
+    TempKHP,
+> KalmanFilterObservationCorrectionTerms<STATES, OBSERVATIONS, T>
+    for ExtendedObservation<
+        STATES,
+        OBSERVATIONS,
+        T,
+        H,
+        Z,
+        R,
+        Y,
+        S,
+        K,
+        TempSInv,
+        TempHP,
+        TempPHt,
+        TempKHP,
+    >
+where
+    H: ObservationMatrix<OBSERVATIONS, STATES, T>,
+    Y: InnovationVector<OBSERVATIONS, T>,
+    S: InnovationCovarianceMatrix<OBSERVATIONS, T>,
+    K: KalmanGainMatrix<STATES, OBSERVATIONS, T>,
+{
+    fn correction_terms(&self) -> CorrectionTerms<'_, STATES, OBSERVATIONS, T> {
+        CorrectionTerms {
+            H: MatrixDataRef::new(self.H.as_slice()),
+            y: MatrixDataRef::new(self.y.as_slice()),
+            S: MatrixDataRef::new(self.S.as_slice()),
+            K: MatrixDataRef::new(self.K.as_slice()),
+        }
     }
 }
 

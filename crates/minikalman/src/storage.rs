@@ -9,9 +9,10 @@
 //!
 //! The types are re-exported from the filter modules, e.g. [`crate::regular::FilterStorage`].
 
+pub(crate) mod delayed;
 pub(crate) mod extended;
 pub(crate) mod information;
-mod layout;
+pub(crate) mod layout;
 pub(crate) mod luenberger;
 pub(crate) mod regular;
 pub(crate) mod rls;

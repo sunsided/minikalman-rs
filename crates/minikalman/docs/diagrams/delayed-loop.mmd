@@ -1,0 +1,15 @@
+flowchart LR
+    %% A filter with one delayed measurement. Style: see docs/diagrams/README.md.
+    %% The snapshot xₛ, Pₛ and its cross-covariance C with x stay up to date. No cycle edge.
+    prior(["estimate<br/>x̂, P"])
+    snapshot(["snapshot<br/>x̂ₛ ← x̂, Pₛ ← P, C ← P"])
+    predict["predict<br/>x̂ ← A·x̂<br/>P ← A·P·Aᵀ + Q<br/>C ← C·Aᵀ"]
+    correct["correct<br/>x̂, P as usual<br/>x̂ₛ ← x̂ₛ + C·Hᵀ·S⁻¹·y<br/>C ← C − C·Hᵀ·Kᵀ"]
+    delayed["correct_delayed<br/>y = z − H·x̂ₛ<br/>S = H·Pₛ·Hᵀ + R<br/>x̂ ← x̂ + Cᵀ·Hᵀ·S⁻¹·y"]
+    posterior(["estimate<br/>x̂, P"])
+    z1[/"measurement in time"/]
+    z2[/"delayed measurement z"/]
+    prior -- capture --> snapshot --> predict --> correct --> delayed --> posterior
+    z1 -.-> correct
+    z2 --> delayed
+    classDef focus fill:#fbbf24,stroke:#b45309,stroke-width:3px,color:#1c1917
