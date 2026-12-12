@@ -45,7 +45,7 @@ use minikalman::angles::wrap_pi;
 use minikalman::extended::builder::{
     KalmanFilterBuilder, KalmanFilterObservationType, KalmanFilterType,
 };
-use minikalman::manifold::{Manifold, ManifoldKalman, reset_covariance_block};
+use minikalman::manifold::{Manifold, ManifoldKalman, ResetTarget, reset_covariance_block};
 use minikalman::prelude::*;
 
 /// Number of filter states: the error `(ρx, ρy, θ)` or the pose `(x, y, θ)`.
@@ -255,7 +255,7 @@ impl Manifold<NUM_STATES, f32> for Pose {
 
     fn reset_covariance<P>(&self, delta: &[f32; NUM_STATES], p: &mut P)
     where
-        P: MatrixMut<NUM_STATES, NUM_STATES, f32>,
+        P: ResetTarget<NUM_STATES, f32>,
     {
         reset_covariance_block(p, 0, &right_jacobian(*delta));
     }

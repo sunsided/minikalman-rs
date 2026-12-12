@@ -2,8 +2,9 @@
 //!
 //! Some sensors report late: a GNSS fix or a camera pose is valid for a moment 50 to 200 ms ago.
 //! Correcting the current state with it as if it were new is wrong by the motion since then.
-//! [`DelayedKalman`] wraps a [`RegularKalman`](crate::regular::RegularKalman) or an
-//! [`ExtendedKalman`](crate::extended::ExtendedKalman) and applies such a measurement to the
+//! [`DelayedKalman`] wraps a [`RegularKalman`](crate::regular::RegularKalman), an
+//! [`ExtendedKalman`](crate::extended::ExtendedKalman) or a
+//! [`ManifoldKalman`](crate::manifold::ManifoldKalman) and applies such a measurement to the
 //! moment it belongs to:
 #![doc = diagram!("delayed-loop.mmd", "snapshot", "delayed")]
 //!
@@ -52,6 +53,48 @@
 //! # }
 //! ```
 //!
+//! On a [`ManifoldKalman`](crate::manifold::ManifoldKalman), the snapshot includes a clone of the
+//! nominal state. Evaluate `H` of the late measurement at
+//! [`snapshot_nominal`](DelayedKalman::snapshot_nominal):
+//!
+//! ```
+//! # #[cfg(any(feature = "std", feature = "libm", feature = "micromath"))] {
+//! use minikalman::delayed::{DelayedKalman, SnapshotStorage};
+//! use minikalman::extended::{FilterStorage, ObservationStorage};
+//! use minikalman::manifold::{ManifoldKalman, So2};
+//! use minikalman::prelude::*;
+//!
+//! let mut filter_storage = FilterStorage::<1, f32>::new(0.0);
+//! let mut snapshot_storage = SnapshotStorage::<1, f32>::new(0.0);
+//! let mut compass_storage = ObservationStorage::<1, 1, f32>::new(0.0);
+//!
+//! // A heading that turns by 0.5 rad per step.
+//! let mut inner = filter_storage.build();
+//! inner.estimate_covariance_mut().make_identity();
+//! inner.state_transition_jacobian_mut().make_identity();
+//! let filter = ManifoldKalman::new(inner, So2::new(3.0));
+//! let mut filter = DelayedKalman::new(filter, snapshot_storage.build());
+//!
+//! let mut compass = compass_storage.build();
+//! compass.measurement_noise_covariance_mut().make_scalar(0.01);
+//!
+//! filter.capture();
+//! filter.predict(|heading| *heading = heading.compose(&So2::new(0.5)));
+//!
+//! // "You were heading to 3 rad": the eastward component of the heading back then.
+//! let heading = filter.snapshot_nominal().expect("captured above").angle();
+//! compass.observation_jacobian_matrix_mut().set_at(0, 0, heading.cos());
+//! compass.measurement_vector_mut().set_row(0, 3.0_f32.sin());
+//! let status = filter.correct_delayed(&mut compass, |heading, z| {
+//!     z.set_row(0, heading.angle().sin());
+//! });
+//!
+//! assert!(status.is_applied());
+//! let expected = So2::new(3.5).angle(); // not turned back to 3 rad
+//! assert!((filter.nominal().angle() - expected).abs() < 1e-6);
+//! # }
+//! ```
+//!
 //! ## Accuracy
 //!
 //! For a linear model, the result equals the one of a filter that got the measurement in time, up
@@ -86,6 +129,7 @@
 //! | What | Values |
 //! |---|---|
 //! | [`SnapshotStorage`] | `2·STATES² + STATES` |
+//! | Nominal state, only for the manifold filter | one clone |
 //! | Stack, during a correction while pending | `OBSERVATIONS·(STATES + OBSERVATIONS)` |
 //!
 //! While nothing is pending, predictions and corrections cost what the wrapped filter costs. While a
@@ -103,9 +147,10 @@
 
 mod extended;
 mod filter;
+mod manifold;
 mod regular;
 mod snapshot;
 
 pub use crate::storage::delayed::SnapshotStorage;
-pub use filter::DelayedKalman;
+pub use filter::{DelayedFilter, DelayedKalman};
 pub use snapshot::Snapshot;

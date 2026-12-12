@@ -131,7 +131,7 @@ use minikalman::angles::wrap_pi;
 use minikalman::extended::{
     BorrowedKalman, BorrowedObservation, FilterStorage, ObservationStorage,
 };
-use minikalman::manifold::{Manifold, ManifoldKalman, So3, reset_covariance_block};
+use minikalman::manifold::{Manifold, ManifoldKalman, ResetTarget, So3, reset_covariance_block};
 use minikalman::prelude::*;
 
 /// Number of error states: the attitude error `δθ` (3) and the gyro bias error `δb` (3).
@@ -424,7 +424,7 @@ impl Manifold<STATES, f32> for Imu {
 
     fn reset_covariance<P>(&self, &[x, y, z, ..]: &[f32; STATES], p: &mut P)
     where
-        P: MatrixMut<STATES, STATES, f32>,
+        P: ResetTarget<STATES, f32>,
     {
         reset_covariance_block(p, 0, &So3::reset_jacobian([x, y, z]));
     }

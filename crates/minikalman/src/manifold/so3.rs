@@ -1,7 +1,7 @@
 //! The default state for 3-D attitudes.
 
-use crate::manifold::{LocalDifference, Manifold, dot, reset_covariance_block};
-use crate::matrix::{MatrixMut, Trigonometry};
+use crate::manifold::{LocalDifference, Manifold, ResetTarget, dot, reset_covariance_block};
+use crate::matrix::Trigonometry;
 
 /// Rotation angle in radians below which series replace the trigonometric functions.
 ///
@@ -280,7 +280,7 @@ where
 
     fn reset_covariance<P>(&self, delta: &[T; 3], p: &mut P)
     where
-        P: MatrixMut<3, 3, T>,
+        P: ResetTarget<3, T>,
     {
         reset_covariance_block(p, 0, &Self::reset_jacobian(*delta));
     }

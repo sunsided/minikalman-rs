@@ -11,7 +11,7 @@ use minikalman::angles::wrap_pi;
 use minikalman::extended::{
     BorrowedKalman, BorrowedObservation, FilterStorage, ObservationStorage,
 };
-use minikalman::manifold::{Manifold, ManifoldKalman, So2, reset_covariance_block};
+use minikalman::manifold::{Manifold, ManifoldKalman, ResetTarget, So2, reset_covariance_block};
 use minikalman::prelude::*;
 
 use crate::lab::{Noise, Trace, knob, record, rms};
@@ -126,7 +126,7 @@ impl Manifold<STATES, f32> for Pose {
 
     fn reset_covariance<P>(&self, delta: &[f32; STATES], p: &mut P)
     where
-        P: MatrixMut<STATES, STATES, f32>,
+        P: ResetTarget<STATES, f32>,
     {
         reset_covariance_block(p, 0, &right_jacobian(*delta));
     }

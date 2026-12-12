@@ -1,12 +1,41 @@
 //! The predictions and corrections of a [`DelayedKalman`] around a [`RegularKalman`].
 
-use super::DelayedKalman;
+use super::filter::Sealed;
+use super::{DelayedFilter, DelayedKalman, Snapshot};
 use crate::kalman::*;
 use crate::matrix::MatrixDataType;
 use crate::regular::{CorrectionScratch, RegularKalman};
 
+impl<const STATES: usize, T, A, X, P, Q, PX, TempP> Sealed
+    for RegularKalman<STATES, T, A, X, P, Q, PX, TempP>
+{
+}
+
+impl<const STATES: usize, T, A, X, P, Q, PX, TempP> DelayedFilter<STATES, T>
+    for RegularKalman<STATES, T, A, X, P, Q, PX, TempP>
+where
+    T: MatrixDataType,
+    X: StateVector<STATES, T>,
+    P: EstimateCovarianceMatrix<STATES, T>,
+{
+    type Nominal = ();
+
+    fn copy_nominal(&self) {}
+
+    fn capture_into(&self, snapshot: &mut Snapshot<'_, STATES, T>) {
+        snapshot.capture(
+            self.state_vector().as_matrix(),
+            self.estimate_covariance().as_matrix(),
+        );
+    }
+}
+
 impl<const STATES: usize, T, A, X, P, Q, PX, TempP>
     DelayedKalman<'_, STATES, T, RegularKalman<STATES, T, A, X, P, Q, PX, TempP>>
+where
+    T: MatrixDataType,
+    X: StateVector<STATES, T>,
+    P: EstimateCovarianceMatrix<STATES, T>,
 {
     /// Returns the state transition matrix `A` for writing it before a prediction.
     #[inline(always)]

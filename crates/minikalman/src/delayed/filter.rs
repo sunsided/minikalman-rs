@@ -2,15 +2,16 @@
 
 use super::Snapshot;
 use crate::kalman::*;
-use crate::matrix::{AsMatrix, MatrixDataType};
+use crate::matrix::MatrixDataType;
 use crate::storage::layout::StateVectorRef;
 
 /// A Kalman filter `F` that can apply one measurement after it was taken.
 ///
 #[doc = diagram!("delayed-loop.mmd")]
 /// Owns the filter, so that no prediction or correction can miss the [`Snapshot`]. `F` is a
-/// [`RegularKalman`](crate::regular::RegularKalman) or an
-/// [`ExtendedKalman`](crate::extended::ExtendedKalman). Their predictions and corrections have the
+/// [`RegularKalman`](crate::regular::RegularKalman), an
+/// [`ExtendedKalman`](crate::extended::ExtendedKalman) or a
+/// [`ManifoldKalman`](crate::manifold::ManifoldKalman). Their predictions and corrections have the
 /// same names and results here.
 ///
 /// ## Not supported
@@ -20,7 +21,10 @@ use crate::storage::layout::StateVectorRef;
 /// [`release`](Self::release) to reach them while nothing is pending.
 ///
 /// See the [module documentation](crate::delayed) for an example, accuracy and cost.
-pub struct DelayedKalman<'a, const STATES: usize, T, F> {
+pub struct DelayedKalman<'a, const STATES: usize, T, F>
+where
+    F: DelayedFilter<STATES, T>,
+{
     /// The filter of the current state.
     ///
     /// Only handed out mutably without a pending snapshot, which would miss the change.
@@ -29,19 +33,44 @@ pub struct DelayedKalman<'a, const STATES: usize, T, F> {
     /// The state at the time of the pending measurement. Meaningless unless `is_pending`.
     pub(super) snapshot: Snapshot<'a, STATES, T>,
 
+    /// The nominal state at that time, for filters that have one.
+    pub(super) nominal: F::Nominal,
+
     /// Whether a measurement was captured and has neither arrived nor been given up.
     pub(super) is_pending: bool,
 }
 
-impl<'a, const STATES: usize, T, F> DelayedKalman<'a, STATES, T, F> {
+/// A filter that [`DelayedKalman`] can wrap. Only implemented by the filters of this crate.
+pub trait DelayedFilter<const STATES: usize, T>: Sealed {
+    /// What the filter keeps of its state besides the vector: the nominal state of a
+    /// [`ManifoldKalman`](crate::manifold::ManifoldKalman), or nothing.
+    type Nominal;
+
+    /// Returns a copy of the current nominal state.
+    #[doc(hidden)]
+    fn copy_nominal(&self) -> Self::Nominal;
+
+    /// Copies the current state vector and covariance into `snapshot`.
+    #[doc(hidden)]
+    fn capture_into(&self, snapshot: &mut Snapshot<'_, STATES, T>);
+}
+
+/// Keeps [`DelayedFilter`] from being implemented outside of this crate.
+pub trait Sealed {}
+
+impl<'a, const STATES: usize, T, F> DelayedKalman<'a, STATES, T, F>
+where
+    F: DelayedFilter<STATES, T>,
+{
     /// Wraps `filter`. No measurement is pending at first.
     ///
     /// ## Arguments
     /// * `filter` - The filter, set up as usual.
     /// * `snapshot` - The buffers of the snapshot, from
     ///   [`SnapshotStorage::build`](super::SnapshotStorage::build). Their contents do not matter.
-    pub const fn new(filter: F, snapshot: Snapshot<'a, STATES, T>) -> Self {
+    pub fn new(filter: F, snapshot: Snapshot<'a, STATES, T>) -> Self {
         Self {
+            nominal: filter.copy_nominal(),
             filter,
             snapshot,
             is_pending: false,
@@ -77,7 +106,10 @@ impl<'a, const STATES: usize, T, F> DelayedKalman<'a, STATES, T, F> {
     /// It includes everything learned since [`capture`](Self::capture). Evaluate the observation
     /// Jacobian of a delayed nonlinear measurement here, when the measurement arrives.
     #[inline(always)]
-    pub fn snapshot_state(&self) -> Option<&StateVectorRef<'a, STATES, T>> {
+    pub fn snapshot_state(&self) -> Option<&StateVectorRef<'a, STATES, T>>
+    where
+        F: DelayedFilter<STATES, T, Nominal = ()>,
+    {
         self.is_pending.then_some(&self.snapshot.x)
     }
 
@@ -102,16 +134,10 @@ impl<'a, const STATES: usize, T, F> DelayedKalman<'a, STATES, T, F> {
     /// Marks the current state as the one a later measurement belongs to.
     ///
     /// Call it when the sensor takes the measurement, after the prediction to that time. It copies
-    /// `x` once and `P` twice. A measurement that is still pending is given up.
-    pub fn capture(&mut self)
-    where
-        T: MatrixDataType,
-        F: KalmanFilterStateVector<STATES, T> + KalmanFilterEstimateCovariance<STATES, T>,
-    {
-        self.snapshot.capture(
-            self.filter.state_vector().as_matrix(),
-            self.filter.estimate_covariance().as_matrix(),
-        );
+    /// the state once and `P` twice. A measurement that is still pending is given up.
+    pub fn capture(&mut self) {
+        self.nominal = self.filter.copy_nominal();
+        self.filter.capture_into(&mut self.snapshot);
         self.is_pending = true;
     }
 

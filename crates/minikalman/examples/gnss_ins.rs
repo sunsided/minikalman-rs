@@ -198,9 +198,8 @@
 //! ## Not modelled
 //!
 //! - **Delayed and out-of-sequence GNSS.** A real fix is 50 to 200 ms old when it arrives.
-//!   `minikalman::delayed::DelayedKalman` handles that for the regular and the extended filter,
-//!   but not yet for the `ManifoldKalman` used here; the simulated fixes arrive at the time they
-//!   are valid.
+//!   Wrapping the filter in `minikalman::delayed::DelayedKalman` handles that; the simulated fixes
+//!   arrive at the time they are valid.
 //! - The accelerometer bias (a 15-state filter), the GNSS antenna lever arm, Earth rotation and
 //!   curvature (the world frame is flat and fixed), time-correlated GNSS and barometer errors,
 //!   magnetometer disturbances (the heading is a clean external yaw), coning and sculling, and
@@ -218,7 +217,7 @@ use minikalman::angles::wrap_pi;
 use minikalman::extended::{
     BorrowedKalman, BorrowedObservation, FilterStorage, ObservationStorage,
 };
-use minikalman::manifold::{Manifold, ManifoldKalman, reset_covariance_block};
+use minikalman::manifold::{Manifold, ManifoldKalman, ResetTarget, reset_covariance_block};
 use minikalman::prelude::*;
 
 /// The quaternion helpers and 3×3 model blocks, shared with the Renode benchmark.
@@ -605,7 +604,7 @@ impl Manifold<STATES, f32> for Nominal {
 
     fn reset_covariance<P>(&self, delta: &[f32; STATES], p: &mut P)
     where
-        P: MatrixMut<STATES, STATES, f32>,
+        P: ResetTarget<STATES, f32>,
     {
         let g = reset_jacobian(read3(delta, INS_ATTITUDE));
         reset_covariance_block(p, INS_ATTITUDE, &g);

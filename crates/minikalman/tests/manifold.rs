@@ -12,7 +12,7 @@
 use minikalman::extended::{
     BorrowedKalman, CorrectionScratch, FilterStorage, LeanObservationStorage, ObservationStorage,
 };
-use minikalman::manifold::ManifoldKalman;
+use minikalman::manifold::{ManifoldKalman, ResetTarget, reset_covariance_block};
 use minikalman::prelude::*;
 
 /// Time step of the constant-velocity model in seconds.
@@ -283,9 +283,9 @@ mod injection {
         }
 
         /// Doubles the covariance, so that a missing or repeated reset shows.
-        fn reset_covariance<P: MatrixMut<1, 1, f32>>(&self, _delta: &[f32; 1], p: &mut P) {
+        fn reset_covariance<P: ResetTarget<1, f32>>(&self, _delta: &[f32; 1], p: &mut P) {
             self.seen_by_reset.set(Some(self.value));
-            p.set_at(0, 0, 2.0 * p.get_at(0, 0));
+            reset_covariance_block(p, 0, &[[core::f32::consts::SQRT_2]]);
         }
     }
 

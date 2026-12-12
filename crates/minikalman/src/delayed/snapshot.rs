@@ -2,6 +2,7 @@
 //! state.
 
 use crate::kalman::{CorrectionTerms, EstimateCovarianceMatrix};
+use crate::manifold::{Manifold, ResetColumns, ResetRows};
 use crate::matrix::{
     AsMatrixMut, Matrix, MatrixDataMut, MatrixDataType, MatrixMut, RowMajorSequentialData,
     RowMajorSequentialDataMut,
@@ -82,6 +83,29 @@ where
             AsMatrixMut::as_matrix_mut(&mut self.x),
             EstimateCovarianceMatrix::as_matrix_mut(&mut self.P),
         )
+    }
+
+    /// Moves the errors of a manifold filter into the nominal states after
+    /// [`follow_correction`](Self::follow_correction): the one of the snapshot into `nominal`, and
+    /// `delta` into the current state `current`, which the caller does itself afterwards.
+    ///
+    /// `C` follows both, `C ← Gₛ·C·Gᵀ`, and `Pₛ` the one of the snapshot, whose error is zero
+    /// afterwards.
+    pub(super) fn inject<N>(&mut self, nominal: &mut N, current: &N, delta: &[T; STATES])
+    where
+        N: Manifold<STATES, T>,
+    {
+        let x = AsMatrixMut::as_matrix_mut(&mut self.x);
+        let own_delta: [T; STATES] = core::array::from_fn(|i| x.get_at(i, 0));
+        x.set_zero();
+
+        current.reset_covariance(delta, &mut ResetColumns(&mut self.C));
+        nominal.reset_covariance(&own_delta, &mut ResetRows(&mut self.C));
+        nominal.reset_covariance(
+            &own_delta,
+            EstimateCovarianceMatrix::as_matrix_mut(&mut self.P),
+        );
+        nominal.retract(&own_delta);
     }
 
     /// Corrects the current state `x` and its covariance `P` through their correlation with the

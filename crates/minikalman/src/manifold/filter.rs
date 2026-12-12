@@ -31,12 +31,12 @@ use crate::observations::scratch::CorrectionScratch;
 /// See the [module documentation](crate::manifold) for an example.
 pub struct ManifoldKalman<N, F> {
     /// The nominal state `X̂`.
-    nominal: N,
+    pub(crate) nominal: N,
 
     /// The filter of the error. Its state `ξ` is zero between steps.
     ///
     /// Never handed out mutably: a correction on it directly would skip the injection.
-    filter: F,
+    pub(crate) filter: F,
 }
 
 impl<N, F> ManifoldKalman<N, F> {
@@ -425,7 +425,7 @@ where
 
     /// Moves the error into the nominal state, resets `P` and zeroes the error, if the
     /// correction with the given status was applied. Returns the status unchanged.
-    fn inject(&mut self, status: CorrectionStatus) -> CorrectionStatus {
+    pub(crate) fn inject(&mut self, status: CorrectionStatus) -> CorrectionStatus {
         if !status.is_applied() {
             return status;
         }
@@ -439,5 +439,19 @@ where
         self.nominal.retract(&delta);
 
         status
+    }
+}
+
+/// `P` is the covariance of the error around the nominal state.
+impl<N, F, const STATES: usize, T> KalmanFilterEstimateCovariance<STATES, T>
+    for ManifoldKalman<N, F>
+where
+    F: KalmanFilterEstimateCovariance<STATES, T>,
+{
+    type EstimateCovarianceMatrix = F::EstimateCovarianceMatrix;
+
+    #[inline(always)]
+    fn estimate_covariance(&self) -> &Self::EstimateCovarianceMatrix {
+        self.filter.estimate_covariance()
     }
 }
