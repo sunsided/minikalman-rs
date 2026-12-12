@@ -23,14 +23,19 @@ This project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   model twice per state plus once, and in `f32` it is good to about four digits. The model can return any
   type with the new `LocalDifference` trait, so a measured heading (`So2`) wraps correctly.
 - Added `manifold::reset_covariance_block` for resetting one curved block of a larger covariance.
+  It works on any `manifold::ResetTarget`, i.e. on `P` and on the cross-covariance of a delayed
+  measurement.
 - Added `try_predict_nonlinear` to the extended and the unscented filter and `try_predict` to
   `ManifoldKalman`. They return `false` and keep the previous estimate if the model produced a `NaN`
   or an infinity. The existing predictions are unchanged and still do not check.
 - Added the `delayed` module with `DelayedKalman`, which applies a measurement that arrives late,
-  such as a GNSS fix, to the moment it was taken. It wraps the regular or the extended filter: call
-  `capture` when the measurement is taken and `correct_delayed` or `correct_nonlinear_delayed` when
+  such as a GNSS fix, to the moment it was taken. It wraps the regular, extended or manifold filter:
+  call `capture` when the measurement is taken and `correct_delayed` or `correct_nonlinear_delayed` when
   it arrives. For linear models the result equals the one in time, also with other corrections in
   between. One measurement can be pending; the memory does not depend on the delay ([#218]).
+  With a `ManifoldKalman`, `snapshot_nominal` returns the state to evaluate `H` of the late
+  measurement at.
+- `ManifoldKalman` implements `KalmanFilterEstimateCovariance`.
 - Added `CorrectionStatus::NoSnapshot`, returned by a delayed correction that was never captured, and
   the trait `KalmanFilterObservationCorrectionTerms`, which gives access to `H`, `y`, `S` and `K` of
   the last correction.

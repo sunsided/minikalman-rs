@@ -855,10 +855,10 @@ roughly 7.5 to 15 % of a 168 MHz Cortex-M4F at `opt-level = "s"`.
 cargo run --example gnss-ins --features=std
 ```
 
-If a measurement arrives late, such as a GNSS fix that is 100 ms old, wrap the regular or the extended
-filter in a
+If a measurement arrives late, such as a GNSS fix that is 100 ms old, wrap the filter in a
 [`DelayedKalman`](https://docs.rs/minikalman/latest/minikalman/delayed/index.html). It applies the
-measurement to the state at the time it was taken. `ManifoldKalman` is not supported yet.
+measurement to the state at the time it was taken, and works with `RegularKalman`, `ExtendedKalman` and
+`ManifoldKalman`.
 
 [`attitude-eskf`]: https://github.com/sunsided/minikalman-rs/tree/main/crates/minikalman/examples/attitude_eskf.rs
 [`se2-iekf`]: https://github.com/sunsided/minikalman-rs/tree/main/crates/minikalman/examples/se2_iekf.rs

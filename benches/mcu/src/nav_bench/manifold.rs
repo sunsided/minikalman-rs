@@ -3,7 +3,7 @@
 //! Same model, data, noise and gates as the parent module. The filter owns the nominal state and
 //! injects the error itself, so a correction here compares with `correct_*` plus `reset` there.
 
-use minikalman::manifold::{Manifold, ManifoldKalman, So3, reset_covariance_block};
+use minikalman::manifold::{Manifold, ManifoldKalman, ResetTarget, So3, reset_covariance_block};
 
 use super::*;
 
@@ -23,7 +23,7 @@ impl Manifold<ATT_N, f32> for Imu {
 
     fn reset_covariance<P>(&self, &[x, y, z, ..]: &[f32; ATT_N], p: &mut P)
     where
-        P: MatrixMut<ATT_N, ATT_N, f32>,
+        P: ResetTarget<ATT_N, f32>,
     {
         reset_covariance_block(p, ATT_ATTITUDE, &So3::reset_jacobian([x, y, z]));
     }
@@ -52,7 +52,7 @@ impl Manifold<INS_N, f32> for Navigation {
 
     fn reset_covariance<P>(&self, delta: &[f32; INS_N], p: &mut P)
     where
-        P: MatrixMut<INS_N, INS_N, f32>,
+        P: ResetTarget<INS_N, f32>,
     {
         let dtheta = core::array::from_fn(|i| delta[INS_ATTITUDE + i]);
         reset_covariance_block(p, INS_ATTITUDE, &So3::reset_jacobian(dtheta));
