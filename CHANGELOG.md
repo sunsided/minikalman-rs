@@ -42,6 +42,13 @@ This project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - Added the `filter-bank` example: extended filters with different start headings, weighted by their
   likelihood, for a robot without a compass.
 
+### Fixed
+
+- A 6×3 `f32` correction (six states, three measurements) no longer loses 8 to 10 % on x86-64 in a
+  program that uses several filter variants of that size, as it did since 0.9.0. The compiler read two values of
+  the innovation covariance factor as one word right after storing them separately, which stalls the
+  processor. Results are unchanged ([#202]).
+
 ## [0.9.1] - 2026-11-24
 
 [0.9.1]: https://github.com/sunsided/minikalman-rs/releases/tag/v0.9.1
@@ -603,6 +610,7 @@ This project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   The same now holds with `alloc` but no float backend (`--features alloc` and
   `--features alloc,fixed`), and CI runs those as well.
 
+[#202]: https://github.com/sunsided/minikalman-rs/issues/202
 [#209]: https://github.com/sunsided/minikalman-rs/issues/209
 [#218]: https://github.com/sunsided/minikalman-rs/issues/218
 [#185]: https://github.com/sunsided/minikalman-rs/issues/185

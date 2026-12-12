@@ -44,15 +44,21 @@ where
 ///
 /// The square-root free variant stores at most [`SQUARE_ROOT_FREE_MAX`]² + 2×
 /// [`SQUARE_ROOT_FREE_MAX`] values whatever `OBSERVATIONS` is, so the stack use of the enum is
-/// bounded by that plus the Cholesky variant (a reference and `OBSERVATIONS` reciprocals).
-pub(crate) enum InnovationFactor<'a, const OBSERVATIONS: usize, T> {
+/// bounded by that plus the Cholesky variant (`OBSERVATIONS` reciprocals). The methods take the
+/// scratch matrix passed to [`new`](Self::new), unchanged since.
+pub(crate) enum InnovationFactor<const OBSERVATIONS: usize, T> {
     /// `S = L×D×Lᵀ`, in local storage.
     SquareRootFree(LdlFactor<OBSERVATIONS, T>),
     /// `S = L×Lᵀ`, with `L` in the scratch matrix passed to [`new`](Self::new).
-    Cholesky(CholeskyFactor<'a, OBSERVATIONS, T>),
+    ///
+    /// The variant does not reference `L`, because a pointer would share its bytes with the
+    /// values of [`LdlFactor`]: on x86-64, LLVM may then read two `f32` values as one 8-byte word
+    /// right after storing them separately, and the processor stalls on that load (measured:
+    /// 8 to 10 % of a 6×3 correction).
+    Cholesky(CholeskyFactor<OBSERVATIONS, T>),
 }
 
-impl<'a, const OBSERVATIONS: usize, T> InnovationFactor<'a, OBSERVATIONS, T>
+impl<const OBSERVATIONS: usize, T> InnovationFactor<OBSERVATIONS, T>
 where
     T: MatrixDataType,
 {
@@ -73,7 +79,7 @@ where
     #[allow(non_snake_case)]
     pub(crate) fn new(
         S: &impl Matrix<OBSERVATIONS, OBSERVATIONS, T>,
-        scratch: &'a mut impl MatrixMut<OBSERVATIONS, OBSERVATIONS, T>,
+        scratch: &mut impl MatrixMut<OBSERVATIONS, OBSERVATIONS, T>,
     ) -> Option<Self> {
         let s = &S.as_slice()[..OBSERVATIONS * OBSERVATIONS];
         if is_square_root_free::<OBSERVATIONS, T>() {
@@ -96,10 +102,14 @@ where
 
     /// Returns the normalized innovation squared `yᵀ×S⁻¹×y`.
     #[inline]
-    pub(crate) fn nis(&self, y: &impl Matrix<OBSERVATIONS, 1, T>) -> T {
+    pub(crate) fn nis(
+        &self,
+        y: &impl Matrix<OBSERVATIONS, 1, T>,
+        scratch: &impl Matrix<OBSERVATIONS, OBSERVATIONS, T>,
+    ) -> T {
         match self {
             Self::SquareRootFree(factor) => factor.nis(y),
-            Self::Cholesky(factor) => factor.nis(y),
+            Self::Cholesky(factor) => factor.nis(scratch.as_slice(), y),
         }
     }
 
@@ -107,7 +117,7 @@ where
     ///
     /// A sum of logarithms rather than the logarithm of the product, so that `det S` itself
     /// never has to fit `T`.
-    fn log_determinant(&self) -> T
+    fn log_determinant(&self, scratch: &impl Matrix<OBSERVATIONS, OBSERVATIONS, T>) -> T
     where
         T: Logarithm,
     {
@@ -115,9 +125,10 @@ where
             Self::SquareRootFree(factor) => {
                 (0..OBSERVATIONS).map(|i| factor.d[i].logarithm()).sum()
             }
-            Self::Cholesky(factor) => {
+            Self::Cholesky(_) => {
+                let l = &scratch.as_slice()[..OBSERVATIONS * OBSERVATIONS];
                 let sum = (0..OBSERVATIONS)
-                    .map(|i| factor.l[i * OBSERVATIONS + i].logarithm())
+                    .map(|i| l[i * OBSERVATIONS + i].logarithm())
                     .sum::<T>();
                 sum + sum
             }
@@ -126,10 +137,14 @@ where
 
     /// Replaces the row `b` (length `OBSERVATIONS`) by `S⁻¹×b`.
     #[inline]
-    pub(crate) fn solve_row(&self, b: &mut [T]) {
+    pub(crate) fn solve_row(
+        &self,
+        b: &mut [T],
+        scratch: &impl Matrix<OBSERVATIONS, OBSERVATIONS, T>,
+    ) {
         match self {
             Self::SquareRootFree(factor) => factor.solve_row(b),
-            Self::Cholesky(factor) => factor.solve_row(b),
+            Self::Cholesky(factor) => factor.solve_row(scratch.as_slice(), b),
         }
     }
 }
@@ -150,7 +165,7 @@ where
     let mut scratch =
         MatrixDataMut::<OBSERVATIONS, OBSERVATIONS, T>::from(scratch.as_flattened_mut());
     match InnovationFactor::new(S, &mut scratch) {
-        Some(factor) => factor.log_determinant(),
+        Some(factor) => factor.log_determinant(&scratch),
         // 0/0: T is a floating-point type here.
         None => T::zero() / T::zero(),
     }
@@ -178,7 +193,7 @@ where
         }
     }
 
-    CholeskyFactor::<OBSERVATIONS, T>::new(cholesky).nis(y)
+    CholeskyFactor::<OBSERVATIONS, T>::new(cholesky).nis(cholesky, y)
 }
 
 /// The square-root free factorization `S = L×D×Lᵀ` of a small innovation covariance, with a
@@ -326,55 +341,54 @@ where
 /// The substitutions multiply with the reciprocals `1/Lᵢᵢ`, formed once per pivot, rather than
 /// dividing per entry: that keeps the gain at `OBSERVATIONS` divisions, fewer than the explicit
 /// inverse needed.
-pub(crate) struct CholeskyFactor<'a, const OBSERVATIONS: usize, T> {
-    /// The row-major `OBSERVATIONS × OBSERVATIONS` factor; only the lower triangle is read.
-    l: &'a [T],
+///
+/// The factor holds only the reciprocals. The methods take `L` itself, the row-major
+/// `OBSERVATIONS × OBSERVATIONS` matrix passed to [`new`](Self::new); only its lower triangle is
+/// read.
+pub(crate) struct CholeskyFactor<const OBSERVATIONS: usize, T> {
     /// `1 / Lᵢᵢ`.
     inverse_diagonal: [T; OBSERVATIONS],
 }
 
-impl<'a, const OBSERVATIONS: usize, T> CholeskyFactor<'a, OBSERVATIONS, T>
+impl<const OBSERVATIONS: usize, T> CholeskyFactor<OBSERVATIONS, T>
 where
     T: MatrixDataType,
 {
-    /// Wraps the factor `l` from a successful
+    /// Prepares the factor `l` from a successful
     /// [`cholesky_decompose_lower`](MatrixMut::cholesky_decompose_lower), whose diagonal is
     /// positive.
-    pub(crate) fn new(l: &'a [T]) -> Self {
+    pub(crate) fn new(l: &[T]) -> Self {
         let l = &l[..OBSERVATIONS * OBSERVATIONS];
         let mut inverse_diagonal = [T::zero(); OBSERVATIONS];
         for (i, inverse) in inverse_diagonal.iter_mut().enumerate() {
             *inverse = l[i * OBSERVATIONS + i].recip();
         }
 
-        Self {
-            l,
-            inverse_diagonal,
-        }
+        Self { inverse_diagonal }
     }
 
     /// Returns the normalized innovation squared `yᵀ×S⁻¹×y = ‖L⁻¹×y‖²`, from one forward
     /// substitution.
-    pub(crate) fn nis(&self, y: &impl Matrix<OBSERVATIONS, 1, T>) -> T {
+    pub(crate) fn nis(&self, l: &[T], y: &impl Matrix<OBSERVATIONS, 1, T>) -> T {
         let mut w = [T::zero(); OBSERVATIONS];
         w.copy_from_slice(&y.as_slice()[..OBSERVATIONS]);
-        self.substitute(Transpose::No, &mut w);
+        self.substitute(l, Transpose::No, &mut w);
         w.iter().map(|&w| w * w).sum()
     }
 
     /// Replaces the row `b` by `S⁻¹×b = L⁻ᵀ×(L⁻¹×b)`, with one forward and one back
     /// substitution.
-    fn solve_row(&self, b: &mut [T]) {
-        self.substitute(Transpose::No, b);
-        self.substitute(Transpose::Yes, b);
+    fn solve_row(&self, l: &[T], b: &mut [T]) {
+        self.substitute(l, Transpose::No, b);
+        self.substitute(l, Transpose::Yes, b);
     }
 
     /// Replaces `b` by `L⁻¹×b` or `L⁻ᵀ×b`.
     #[inline]
-    fn substitute(&self, transpose: Transpose, b: &mut [T]) {
+    fn substitute(&self, l: &[T], transpose: Transpose, b: &mut [T]) {
         let inverse_diagonal = &self.inverse_diagonal;
         substitute(
-            self.l,
+            l,
             OBSERVATIONS,
             Triangle::Lower,
             transpose,
@@ -450,9 +464,9 @@ mod tests {
         use core::mem::size_of;
         assert_eq!(size_of::<LdlFactor<1, f32>>(), 15 * size_of::<f32>());
         assert_eq!(size_of::<LdlFactor<8, f64>>(), 15 * size_of::<f64>());
-        let bound = |m: usize| (15 + m) * size_of::<f64>() + 2 * size_of::<usize>() + 8;
-        assert!(size_of::<InnovationFactor<'static, 6, f64>>() <= bound(6));
-        assert!(size_of::<InnovationFactor<'static, 12, f64>>() <= bound(12));
+        let bound = |m: usize| (15 + m) * size_of::<f64>() + 8;
+        assert!(size_of::<InnovationFactor<6, f64>>() <= bound(6));
+        assert!(size_of::<InnovationFactor<12, f64>>() <= bound(12));
     }
 
     /// A subnormal pivot whose reciprocal overflows falls back to Cholesky (whose pivot `√D` is
@@ -471,7 +485,7 @@ mod tests {
             )
             .expect("Cholesky accepts S");
             assert!(matches!(factor, InnovationFactor::Cholesky(_)));
-            let nis = factor.nis(&MatrixData::new_ref::<2, 1, f32>(&[1.0, 0.0]));
+            let nis = factor.nis(&MatrixData::new_ref::<2, 1, f32>(&[1.0, 0.0]), &scratch);
             assert!(!nis.is_nan(), "NIS {nis} for S = {s:?}");
         }
     }

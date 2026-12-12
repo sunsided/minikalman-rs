@@ -769,7 +769,7 @@ where
     };
 
     // Gate on the normalized innovation squared before anything else is written.
-    *nis = factor.nis(y);
+    *nis = factor.nis(y, temp_factor);
     if !is_number(*nis) {
         // A NaN would pass the gate; S is not usable as a covariance then.
         return CorrectionStatus::NotPositiveDefinite;
@@ -783,7 +783,7 @@ where
     P.mult_transb(H, K);
     let k = &mut K.as_mut_slice()[..STATES * OBSERVATIONS];
     for row in k.chunks_exact_mut(OBSERVATIONS) {
-        factor.solve_row(row);
+        factor.solve_row(row, temp_factor);
     }
 
     CorrectionStatus::Applied
