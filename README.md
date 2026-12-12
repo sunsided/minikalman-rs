@@ -825,6 +825,15 @@ see the [`radar-2d`](https://github.com/sunsided/minikalman-rs/blob/main/crates/
 cargo run --example radar-2d --features=std
 ```
 
+If the start is ambiguous, such as a heading that could be anything, one Gaussian is not enough. The
+[`filter-bank`](https://github.com/sunsided/minikalman-rs/blob/main/crates/minikalman/examples/filter_bank.rs)
+example runs five small extended filters side by side and weighs them by `log_likelihood()`, in about
+1 KB of memory.
+
+```shell
+cargo run --example filter-bank --features=std
+```
+
 For attitudes and poses, which live on a Lie group rather than in a vector space, use
 [`ManifoldKalman`](https://docs.rs/minikalman/latest/minikalman/manifold/index.html). It owns the
 state in whatever type you keep it, estimates a small error around it, and moves that error into the
