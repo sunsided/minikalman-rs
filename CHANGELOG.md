@@ -5,6 +5,10 @@ This project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## Unreleased
 
+## [0.9.2] - 2026-12-12
+
+[0.9.2]: https://github.com/sunsided/minikalman-rs/releases/tag/v0.9.2
+
 ### Added
 
 - Added the `manifold` module with `ManifoldKalman`, an error-state extended Kalman filter whose
