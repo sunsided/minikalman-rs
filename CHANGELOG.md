@@ -33,6 +33,9 @@ This project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   call `capture` when the measurement is taken and `correct_delayed` or `correct_nonlinear_delayed` when
   it arrives. For linear models the result equals the one in time, also with other corrections in
   between. One measurement can be pending; the memory does not depend on the delay ([#218]).
+  With a `ManifoldKalman`, `snapshot_nominal` returns the state to evaluate `H` of the late
+  measurement at.
+- `ManifoldKalman` implements `KalmanFilterEstimateCovariance`.
 - Added `CorrectionStatus::NoSnapshot`, returned by a delayed correction that was never captured, and
   the trait `KalmanFilterObservationCorrectionTerms`, which gives access to `H`, `y`, `S` and `K` of
   the last correction.

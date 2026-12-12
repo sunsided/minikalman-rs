@@ -410,6 +410,8 @@ fn with_filter<R>(
         }
     }
 
+    // Leftover state in the wrapped filter must not leak into the snapshot.
+    inner.state_vector_mut().set_row(ATTITUDE, 100.0);
     let filter = ManifoldKalman::new(inner, Pose::initial());
     let mut filter = DelayedKalman::new(filter, snapshot_storage.build());
     filter.direct_process_noise_mut().make_scalar(0.01);
@@ -511,6 +513,23 @@ fn a_refused_prediction_leaves_the_snapshot_alone() {
     };
 
     assert_eq!(run(true), run(false));
+}
+
+/// With nothing pending, the filter does what the wrapped one does.
+#[test]
+fn without_a_snapshot_the_filter_is_unchanged() {
+    let run = |is_pending: bool| {
+        with_filter(|filter, prompt, _| {
+            if is_pending {
+                filter.capture();
+            }
+            assert!(predict(filter, Variant::Plain));
+            assert!(correct_prompt(filter, prompt, Variant::Plain).is_applied());
+            estimate(filter)
+        })
+    };
+
+    assert_eq!(run(false), run(true));
 }
 
 /// A second capture replaces the first one, also its nominal state.

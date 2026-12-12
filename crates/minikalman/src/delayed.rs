@@ -132,6 +132,10 @@
 //! | Nominal state, only for the manifold filter | one clone |
 //! | Stack, during a correction while pending | `OBSERVATIONS·(STATES + OBSERVATIONS)` |
 //!
+//! The manifold filter needs two more error vectors on the stack. A correction in time resets the
+//! covariances three times more while pending, so keep
+//! [`reset_covariance`](crate::manifold::Manifold::reset_covariance) to the curved blocks.
+//!
 //! While nothing is pending, predictions and corrections cost what the wrapped filter costs. While a
 //! measurement is pending, every prediction needs one more `STATES × STATES` matrix product, and
 //! every correction a second update of similar size. Instructions for a 12-state extended filter in
