@@ -5,6 +5,14 @@ This project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## Unreleased
 
+### Changed
+
+- Filters with two states need fewer instructions at `opt-level = "s"`, because sums of up to three
+  products are no longer loops. A 2×1 step takes 22 % fewer instructions on the Cortex-M4F in `f32`
+  and 15 % fewer in `I16F16`, and 6 to 7 % fewer on the Cortex-M0+. Larger filters gain up to 4.5 %
+  per correction. At `opt-level = 3` nothing gets slower, and the results are the same bit for bit
+  ([#201]).
+
 ## [0.9.2] - 2026-12-12
 
 [0.9.2]: https://github.com/sunsided/minikalman-rs/releases/tag/v0.9.2
@@ -614,6 +622,7 @@ This project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   The same now holds with `alloc` but no float backend (`--features alloc` and
   `--features alloc,fixed`), and CI runs those as well.
 
+[#201]: https://github.com/sunsided/minikalman-rs/issues/201
 [#202]: https://github.com/sunsided/minikalman-rs/issues/202
 [#209]: https://github.com/sunsided/minikalman-rs/issues/209
 [#218]: https://github.com/sunsided/minikalman-rs/issues/218

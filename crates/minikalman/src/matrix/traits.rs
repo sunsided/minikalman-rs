@@ -345,11 +345,8 @@ pub trait Matrix<const ROWS: usize, const COLS: usize, T = f32>:
             };
             for i in 0..arows {
                 for j in 0..U {
-                    let mut total = start;
-                    for k in 0..brows {
-                        total += adata[i * COLS + k] * bdata[k * U + j];
-                    }
-                    cdata[i * ccols + j] = total;
+                    cdata[i * ccols + j] =
+                        sum_terms::<COLS, T>(start, |k| adata[i * COLS + k] * bdata[k * U + j]);
                 }
             }
             return;
@@ -806,6 +803,39 @@ fn sum_start<const K: usize, T: MatrixDataType>() -> T {
     }
 }
 
+/// The sum `start + term(0) + … + term(K − 1)`, added in ascending order.
+///
+/// Sums of up to three terms are written out, because at `opt-level = "s"` LLVM keeps even a loop
+/// of two iterations as a loop. The order of the additions is the same, so the result is the same
+/// bit for bit. Measured with `benches/mcu` (#201): writing out longer sums saves more at `"s"`,
+/// but costs up to 15 % per prediction at `opt-level = 3`, and code size.
+#[inline(always)]
+fn sum_terms<const K: usize, T: MatrixDataType>(start: T, term: impl Fn(usize) -> T) -> T {
+    let mut total = start;
+
+    if K > 3 {
+        for k in 0..K {
+            total += term(k);
+        }
+
+        return total;
+    }
+
+    if K > 0 {
+        total += term(0);
+    }
+
+    if K > 1 {
+        total += term(1);
+    }
+
+    if K > 2 {
+        total += term(2);
+    }
+
+    total
+}
+
 /// Computes `C = A×Bᵀ` row by row for `A` (`R`×`K`), `B` (`U`×`K`) and `C` (`R`×`U`),
 /// passing each entry to `store`.
 ///
@@ -825,10 +855,7 @@ fn products_transb<const R: usize, const K: usize, const U: usize, T>(
     if U < ROW_ACCUMULATOR_MIN {
         for i in 0..R {
             for j in 0..U {
-                let mut total = T::zero();
-                for k in 0..K {
-                    total += a[i * K + k] * b[j * K + k];
-                }
+                let total = sum_terms::<K, T>(T::zero(), |k| a[i * K + k] * b[j * K + k]);
                 store(&mut c[i * U + j], total);
             }
         }
@@ -888,6 +915,10 @@ where
 /// 80 ns instead of 62 ns for the prediction). A full-length one wastes the upper half; it was
 /// about 1 ns faster for 4 states in `f32`, slower for 6, and added 60 to 80 bytes of `.text`
 /// to a `thumbv7em` step.
+///
+/// Only products of up to two rows write out short sums (see [`sum_terms`]). Measured with
+/// `benches/mcu` (#201): in larger ones it costs the Cortex-M4F up to 1.8 % more instructions per
+/// correction at `opt-level = 3`.
 #[inline(always)]
 fn products_symmetric_transb<const N: usize, const K: usize, T>(
     a: &[T],
@@ -901,10 +932,18 @@ fn products_symmetric_transb<const N: usize, const K: usize, T>(
     // `store` always reads the caller's lower-triangle value.
     for i in 0..N {
         for j in 0..=i {
-            let mut total = T::zero();
-            for k in 0..K {
-                total += a[i * K + k] * b[j * K + k];
-            }
+            let term = |k: usize| a[i * K + k] * b[j * K + k];
+            let total = if N <= 2 {
+                sum_terms::<K, T>(T::zero(), term)
+            } else {
+                // Not an iterator fold: that costs 7 to 8 % more instructions per 6-state prediction
+                // on x86-64.
+                let mut total = T::zero();
+                for k in 0..K {
+                    total += term(k);
+                }
+                total
+            };
 
             store(&mut c[i * N + j], total);
             c[j * N + i] = c[i * N + j];
@@ -2384,6 +2423,8 @@ mod kernel_bit_identity {
         check_symmetric_transb::<1, 1, T>(scale);
         check_symmetric_transb::<2, 1, T>(scale);
         check_symmetric_transb::<2, 2, T>(scale);
+        check_symmetric_transb::<2, 3, T>(scale);
+        check_symmetric_transb::<2, 4, T>(scale);
         check_symmetric_transb::<3, 5, T>(scale);
         check_symmetric_transb::<4, 2, T>(scale);
         check_symmetric_transb::<4, 4, T>(scale);
