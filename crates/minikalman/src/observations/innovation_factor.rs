@@ -101,6 +101,8 @@ where
     }
 
     /// Returns the normalized innovation squared `yᵀ×S⁻¹×y`.
+    ///
+    /// `scratch` must be the matrix passed to [`new`](Self::new), unchanged since.
     #[inline]
     pub(crate) fn nis(
         &self,
@@ -117,6 +119,8 @@ where
     ///
     /// A sum of logarithms rather than the logarithm of the product, so that `det S` itself
     /// never has to fit `T`.
+    ///
+    /// `scratch` must be the matrix passed to [`new`](Self::new), unchanged since.
     fn log_determinant(&self, scratch: &impl Matrix<OBSERVATIONS, OBSERVATIONS, T>) -> T
     where
         T: Logarithm,
@@ -136,6 +140,8 @@ where
     }
 
     /// Replaces the row `b` (length `OBSERVATIONS`) by `S⁻¹×b`.
+    ///
+    /// `scratch` must be the matrix passed to [`new`](Self::new), unchanged since.
     #[inline]
     pub(crate) fn solve_row(
         &self,

@@ -45,9 +45,9 @@ This project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 ### Fixed
 
 - A 6×3 `f32` correction (six states, three measurements) no longer loses 8 to 10 % on x86-64 in a
-  program that uses several filter variants of that size, as it did since 0.9.0. The compiler read two values of
-  the innovation covariance factor as one word right after storing them separately, which stalls the
-  processor. Results are unchanged ([#202]).
+  program that uses several filter variants of that size, as it did since 0.9.0. The compiler read
+  two values of the innovation covariance factor as one word right after storing them separately,
+  which stalls the processor. Results are unchanged ([#202]).
 
 ## [0.9.1] - 2026-11-24
 
