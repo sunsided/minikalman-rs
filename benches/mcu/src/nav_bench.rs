@@ -38,6 +38,8 @@ macro_rules! label {
     };
 }
 
+#[cfg(feature = "delayed")]
+pub mod delayed;
 #[cfg(feature = "manifold")]
 pub mod manifold;
 

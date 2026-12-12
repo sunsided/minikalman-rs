@@ -1,5 +1,5 @@
 use crate::kalman::*;
-use crate::matrix::{Matrix, MatrixMut};
+use crate::matrix::{Matrix, MatrixDataRef, MatrixMut};
 use crate::prelude::{AsMatrix, AsMatrixMut};
 
 /// The outcome of a correction step.
@@ -41,6 +41,10 @@ pub enum CorrectionStatus {
     /// when the gain did not settle within its iteration budget; there it means that `P`, `S`
     /// and `K` hold the last iterate, not that a measurement was applied.
     NotConverged,
+    /// A delayed correction of a [`DelayedKalman`](crate::delayed::DelayedKalman) found no
+    /// snapshot of the state the measurement belongs to, so the measurement was skipped. It was
+    /// never captured, or already used, replaced or released.
+    NoSnapshot,
 }
 
 impl CorrectionStatus {
@@ -946,6 +950,32 @@ pub trait KalmanFilterObservationCorrectIn<const STATES: usize, T> {
         X: StateVectorMut<STATES, T>,
         P: EstimateCovarianceMatrix<STATES, T>,
         N: FnMut(&mut [T]);
+}
+
+/// The quantities of the last correction of an observation, for updating an estimate that is
+/// correlated with the corrected one.
+#[allow(non_snake_case)]
+pub struct CorrectionTerms<'a, const STATES: usize, const OBSERVATIONS: usize, T> {
+    /// The observation matrix `H`, or its Jacobian.
+    pub H: MatrixDataRef<'a, OBSERVATIONS, STATES, T>,
+    /// The innovation `y`, after it was normalized.
+    pub y: MatrixDataRef<'a, OBSERVATIONS, 1, T>,
+    /// The innovation covariance `S = H·P⁻·Hᵀ + R` of the prior, not factored.
+    pub S: MatrixDataRef<'a, OBSERVATIONS, OBSERVATIONS, T>,
+    /// The gain `K` that was applied.
+    pub K: MatrixDataRef<'a, STATES, OBSERVATIONS, T>,
+}
+
+/// An observation that still knows its last correction, which
+/// [`DelayedKalman`](crate::delayed::DelayedKalman) needs to keep its snapshot up to date.
+pub trait KalmanFilterObservationCorrectionTerms<const STATES: usize, const OBSERVATIONS: usize, T>
+{
+    /// Returns the quantities of the last correction.
+    ///
+    /// They are only meaningful after an [applied](CorrectionStatus::is_applied) correction with
+    /// the Kalman gain, i.e. one of `correct`, `correct_nonlinear` and their `_with` and `_in`
+    /// variants, and before anything is written to the observation again.
+    fn correction_terms(&self) -> CorrectionTerms<'_, STATES, OBSERVATIONS, T>;
 }
 
 /// A nonlinear observation that corrects with temporaries borrowed per call from a

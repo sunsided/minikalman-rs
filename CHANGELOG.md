@@ -26,6 +26,14 @@ This project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - Added `try_predict_nonlinear` to the extended and the unscented filter and `try_predict` to
   `ManifoldKalman`. They return `false` and keep the previous estimate if the model produced a `NaN`
   or an infinity. The existing predictions are unchanged and still do not check.
+- Added the `delayed` module with `DelayedKalman`, which applies a measurement that arrives late,
+  such as a GNSS fix, to the moment it was taken. It wraps the regular or the extended filter: call
+  `capture` when the measurement is taken and `correct_delayed` or `correct_nonlinear_delayed` when
+  it arrives. For linear models the result equals the one in time, also with other corrections in
+  between. One measurement can be pending; the memory does not depend on the delay ([#218]).
+- Added `CorrectionStatus::NoSnapshot`, returned by a delayed correction that was never captured, and
+  the trait `KalmanFilterObservationCorrectionTerms`, which gives access to `H`, `y`, `S` and `K` of
+  the last correction.
 
 ## [0.9.1] - 2026-11-24
 
@@ -589,6 +597,7 @@ This project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   `--features alloc,fixed`), and CI runs those as well.
 
 [#209]: https://github.com/sunsided/minikalman-rs/issues/209
+[#218]: https://github.com/sunsided/minikalman-rs/issues/218
 [#185]: https://github.com/sunsided/minikalman-rs/issues/185
 [#186]: https://github.com/sunsided/minikalman-rs/issues/186
 [#177]: https://github.com/sunsided/minikalman-rs/issues/177

@@ -198,9 +198,9 @@
 //! ## Not modelled
 //!
 //! - **Delayed and out-of-sequence GNSS.** A real fix is 50 to 200 ms old when it arrives.
-//!   The usual remedies keep a short history of nominal states and either re-run the IMU
-//!   steps from the fix time, or correct the delayed state and carry the correction forward.
-//!   This is out of scope here; the simulated fixes arrive at the time they are valid.
+//!   `minikalman::delayed::DelayedKalman` handles that for the regular and the extended filter,
+//!   but not yet for the `ManifoldKalman` used here; the simulated fixes arrive at the time they
+//!   are valid.
 //! - The accelerometer bias (a 15-state filter), the GNSS antenna lever arm, Earth rotation and
 //!   curvature (the world frame is flat and fixed), time-correlated GNSS and barometer errors,
 //!   magnetometer disturbances (the heading is a clean external yaw), coning and sculling, and

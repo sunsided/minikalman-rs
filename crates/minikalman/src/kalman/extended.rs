@@ -555,6 +555,24 @@ impl<const STATES: usize, T, A, X, P, Q, PX, TempP>
         x_predicted.copy_to(x);
     }
 
+    /// Returns `A` and the covariance temporary, which is free between two predictions.
+    pub(crate) fn transition_and_temporary(&mut self) -> (&A::Target, &mut TempP::TargetMut)
+    where
+        A: StateTransitionMatrix<STATES, T>,
+        TempP: TemporaryStateMatrix<STATES, T>,
+    {
+        (self.A.as_matrix(), self.temp_P.as_matrix_mut())
+    }
+
+    /// Returns the state vector and the estimate covariance, for a correction from outside.
+    pub(crate) fn state_and_covariance_mut(&mut self) -> (&mut X::TargetMut, &mut P::TargetMut)
+    where
+        X: StateVectorMut<STATES, T>,
+        P: EstimateCovarianceMatrix<STATES, T>,
+    {
+        (self.x.as_matrix_mut(), self.P.as_matrix_mut())
+    }
+
     /// Predicts the covariance only, `P ← A·P·Aᵀ + Q`.
     #[allow(non_snake_case)]
     #[doc(alias = "kalman_predict_P")]

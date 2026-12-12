@@ -730,6 +730,8 @@ fn main() -> ! {
             nav_bench::manifold::attitude();
             nav_bench::manifold::gnss_ins();
         }
+        #[cfg(feature = "delayed")]
+        nav_bench::delayed::gnss_ins();
     }
     #[cfg(all(feature = "companion", feature = "f32"))]
     {

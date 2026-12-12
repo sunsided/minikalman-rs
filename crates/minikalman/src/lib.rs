@@ -229,6 +229,12 @@
 //! # }
 //! ```
 //!
+//! ## Delayed Measurements
+//!
+//! A GNSS fix or a camera pose describes a moment that is already past when it arrives.
+//! [`delayed::DelayedKalman`] wraps the regular or the extended filter and applies such a
+//! measurement to the state it belongs to, with a fixed amount of memory for any delay.
+//!
 //! ## Estimating Model Parameters
 //!
 //! When the model has unknown or drifting parameters `θ`, e.g. the pole `a` and gain `b` of
@@ -481,6 +487,7 @@ mod kalman_builder;
 pub mod angles;
 pub mod buffers;
 mod controls;
+pub mod delayed;
 mod filter_macro;
 mod kalman;
 pub mod manifold;

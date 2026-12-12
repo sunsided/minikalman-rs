@@ -46,3 +46,6 @@ companion = []
 # minikalman with the `manifold` module, so it is for the head side only too
 # (HEAD_FEATURES=manifold).
 manifold = []
+# Adds the GNSS/INS workload on `DelayedKalman` to `nav`/`nav-libm` (#218), for the head side only
+# too (HEAD_FEATURES=delayed).
+delayed = []
