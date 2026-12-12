@@ -233,6 +233,13 @@ tasks:
     cmds:
       - "{{.CARGO}} run --example augmented-state --features std"
 
+  example:ekf:filter-bank:
+    desc: Run the filter bank example (unknown start heading, EKFs weighted by likelihood)
+    aliases:
+      - example:filter-bank
+    cmds:
+      - "{{.CARGO}} run --example filter-bank --features std"
+
   # Regular (linear) Kalman Filter examples
   example:linear:gravity:
     desc: Run the gravity regular Kalman filter example

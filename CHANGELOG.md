@@ -39,6 +39,8 @@ This project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - Added `CorrectionStatus::NoSnapshot`, returned by a delayed correction that was never captured, and
   the trait `KalmanFilterObservationCorrectionTerms`, which gives access to `H`, `y`, `S` and `K` of
   the last correction.
+- Added the `filter-bank` example: extended filters with different start headings, weighted by their
+  likelihood, for a robot without a compass.
 
 ## [0.9.1] - 2026-11-24
 
