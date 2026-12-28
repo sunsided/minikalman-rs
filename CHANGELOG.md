@@ -5,6 +5,10 @@ This project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## Unreleased
 
+## [0.9.3] - 2026-12-28
+
+[0.9.3]: https://github.com/sunsided/minikalman-rs/releases/tag/v0.9.3
+
 ### Added
 
 - Added the `dynamic` module with `DynamicKalman`, a linear filter whose number of states is a runtime

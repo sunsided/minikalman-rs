@@ -8,11 +8,13 @@
 
 minikalman is a set of Kalman filters for desktop and microcontroller alike: nothing is allocated
 at runtime, and every matrix lives in a buffer whose size is known at compile time, in a `static`,
-on the stack, or on the heap if you'd rather have that. It covers the regular, extended and
+on the stack, or on the heap if you'd rather have that. If only the running program knows the number
+of states, one linear filter works in a slice that you provide. The crate covers the regular, extended and
 unscented filters, the information, UD and square-root forms, RTS and fixed-lag smoothers, a
 fixed-gain (Luenberger) observer, a particle filter and recursive least squares, in `f32`, `f64`
 and, except for the square-root and particle filters, the Q16.16 and Q32.32 types of the
-[`fixed`](https://docs.rs/fixed) crate. It runs on a Cortex-M0+ without an FPU too; instruction counts for the Cortex-M4F and M0+ are measured in Renode (see [`benches/mcu`](https://github.com/sunsided/minikalman-rs/tree/main/benches/mcu)).
+[`fixed`](https://docs.rs/fixed) crate. It runs on a Cortex-M0+ without an FPU too; instruction
+counts for the Cortex-M4F and M0+ are measured in Renode (see [`benches/mcu`](https://github.com/sunsided/minikalman-rs/tree/main/benches/mcu)).
 
 It started out as the Rust port of my [kalman-clib](https://github.com/sunsided/kalman-clib/) C
 library for microcontrollers and of [libfixkalman](https://github.com/sunsided/libfixkalman) for
@@ -24,8 +26,9 @@ Filters and their buffers are declared with the
 [`filter!`](https://docs.rs/minikalman/latest/minikalman/macro.filter.html) macro, or by hand with
 the storage types (`FilterStorage`, `ObservationStorage`, …).
 
-Try it in the browser: the [live demo](https://sunsided.github.io/minikalman-rs/) runs the Extended and
-Unscented Kalman filters, compiled to WebAssembly, side by side on a radar tracking problem.
+Try it in the browser: the [live demo](https://sunsided.github.io/minikalman-rs/) runs the filters,
+compiled to WebAssembly, in interactive experiments. They cover, for example, the extended against the
+unscented filter on a radar problem, outliers, smoothing, parameter estimation, attitude and pose.
 
 <div align="center">
     <img src="https://raw.githubusercontent.com/sunsided/minikalman-rs/main/docs/hero.webp" width="780" alt="Kalman Filter Library Hero Picture" />
@@ -130,6 +133,10 @@ targets. The others use the `alloc` builders and follow the order of
 - [Fixed-gain (Luenberger) observer](#fixed-gain-luenberger-observer) for a steady-state gain
   without a covariance, designed from `Q` and `R`
 - [Extended Kalman filter](#extended-kalman-filters) for nonlinear models with Jacobians
+- [Filter banks and particle filters](#unknown-start-filter-banks-and-particle-filters) for a start that
+  is unknown or ambiguous
+- [Rotations and poses](#rotations-and-poses) with an error-state filter on a manifold
+- [Delayed measurements](#delayed-measurements) that describe a moment in the past
 - [Unscented Kalman filter](#unscented-kalman-filter) for nonlinear models without Jacobians
 - [Robust corrections](#robust-corrections-gating-and-noise-adaptation): NIS gate, predictively
   oriented correction, noise adaptation, covariance update form
@@ -872,6 +879,8 @@ see the [`radar-2d`](https://github.com/sunsided/minikalman-rs/blob/main/crates/
 cargo run --example radar-2d --features=std
 ```
 
+### Unknown start: filter banks and particle filters
+
 If the start is ambiguous, such as a heading that could be anything, one Gaussian is not enough. The
 [`filter-bank`](https://github.com/sunsided/minikalman-rs/blob/main/crates/minikalman/examples/filter_bank.rs)
 example runs five small extended filters side by side and weighs them by `log_likelihood()`, in about
@@ -906,6 +915,8 @@ sampling all states finds it 12 % of the time:
 ```shell
 cargo run --example rao-blackwellized --features=std
 ```
+
+### Rotations and poses
 
 For attitudes and poses, which live on a Lie group rather than in a vector space, use
 [`ManifoldKalman`](https://docs.rs/minikalman/latest/minikalman/manifold/index.html). It owns the
@@ -946,6 +957,8 @@ roughly 7.5 to 15 % of a 168 MHz Cortex-M4F at `opt-level = "s"`.
 ```shell
 cargo run --example gnss-ins --features=std
 ```
+
+### Delayed measurements
 
 If a measurement arrives late, such as a GNSS fix that is 100 ms old, wrap the filter in a
 [`DelayedKalman`](https://docs.rs/minikalman/latest/minikalman/delayed/index.html). It applies the
