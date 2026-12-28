@@ -950,7 +950,14 @@ cargo run --example gnss-ins --features=std
 If a measurement arrives late, such as a GNSS fix that is 100 ms old, wrap the filter in a
 [`DelayedKalman`](https://docs.rs/minikalman/latest/minikalman/delayed/index.html). It applies the
 measurement to the state at the time it was taken, and works with `RegularKalman`, `ExtendedKalman` and
-`ManifoldKalman`.
+`ManifoldKalman`. In the
+[`delayed-gnss`](https://github.com/sunsided/minikalman-rs/blob/main/crates/minikalman/examples/delayed_gnss.rs)
+example, fixes arrive 150 ms late at up to 12 m/s. The position error is 1.30 m if the filter ignores
+that, and 0.10 m with `DelayedKalman`, as without a delay:
+
+```shell
+cargo run --example delayed-gnss --features=std
+```
 
 [`attitude-eskf`]: https://github.com/sunsided/minikalman-rs/tree/main/crates/minikalman/examples/attitude_eskf.rs
 [`se2-iekf`]: https://github.com/sunsided/minikalman-rs/tree/main/crates/minikalman/examples/se2_iekf.rs
