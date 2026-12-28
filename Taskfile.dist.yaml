@@ -241,6 +241,13 @@ tasks:
       - "{{.CARGO}} run --example filter-bank --features std"
 
   # Regular (linear) Kalman Filter examples
+  example:linear:seasonal-period:
+    desc: Run the seasonal period example (model selection with a runtime-sized filter)
+    aliases:
+      - example:seasonal-period
+    cmds:
+      - "{{.CARGO}} run --example seasonal-period --features std"
+
   example:linear:gravity:
     desc: Run the gravity regular Kalman filter example
     aliases:

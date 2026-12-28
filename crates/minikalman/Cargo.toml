@@ -104,6 +104,11 @@ path = "examples/filter_bank.rs"
 required-features = ["std"]
 
 [[example]]
+name = "seasonal-period"
+path = "examples/seasonal_period.rs"
+required-features = ["std"]
+
+[[example]]
 name = "augmented-state"
 path = "examples/augmented_state.rs"
 required-features = ["std"]

@@ -140,6 +140,8 @@ jobs:
         run: cargo run --example=augmented-state --no-default-features --features=std
       - name: Run filter bank example
         run: cargo run --example=filter-bank --no-default-features --features=std
+      - name: Run seasonal period example
+        run: cargo run --example=seasonal-period --no-default-features --features=std
       - name: Run filter! DSL example
         run: cargo run --example=filter-dsl --no-default-features --features=std
       - name: Run tests (std)

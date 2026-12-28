@@ -5,6 +5,14 @@ This project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## Unreleased
 
+### Added
+
+- Added the `dynamic` module with `DynamicKalman`, a linear filter whose number of states is a runtime
+  value. All matrices live in one slice from the caller, so it does not allocate. It takes one scalar
+  measurement at a time, with gate, NIS and log-likelihood, and works in fixed point ([#189]).
+- Added the `seasonal-period` example, which finds the period of a time series by comparing the
+  likelihood of models with 1 to 24 states.
+
 ### Changed
 
 - Filters with two states need fewer instructions at `opt-level = "s"`, because sums of up to three
@@ -622,6 +630,7 @@ This project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   The same now holds with `alloc` but no float backend (`--features alloc` and
   `--features alloc,fixed`), and CI runs those as well.
 
+[#189]: https://github.com/sunsided/minikalman-rs/issues/189
 [#201]: https://github.com/sunsided/minikalman-rs/issues/201
 [#202]: https://github.com/sunsided/minikalman-rs/issues/202
 [#209]: https://github.com/sunsided/minikalman-rs/issues/209
