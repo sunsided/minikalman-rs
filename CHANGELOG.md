@@ -23,8 +23,7 @@ This project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - Added the `particle` module with `ParticleFilter`, for beliefs with several peaks. The caller provides
   the memory and the random numbers, and a particle can be any type that is `Clone`. It needs `f32` or
   `f64` weights ([#219]).
-- Added the trait `Exponential` for `f32` and `f64`, and `CorrectionStatus::NoLikelihood` for a
-  measurement that no particle can explain ([#219]).
+- Added `CorrectionStatus::NoLikelihood`, for a measurement that no particle can explain ([#219]).
 - Added the `global-localization` example, which finds a robot from its distance to two beacons with a
   particle filter.
 

@@ -32,8 +32,8 @@
 //! The filter has no random number source. You draw the numbers in your closures, from whatever
 //! generator you have.
 //!
-//! A particle can be any type that is [`Clone`]. Two copies of a particle only separate through the
-//! process noise in `predict`. So give every state some noise, also those that are constant.
+//! A particle can be any type that is [`Clone`]. The copies of a particle are identical after a
+//! resampling, and only the process noise in `predict` separates them. So give every state some noise, also those that are constant.
 //!
 //! ## Example
 //!
@@ -99,7 +99,8 @@
 
 use crate::kalman::CorrectionStatus;
 use crate::matrix::triangular::is_finite;
-use crate::matrix::{Exponential, Logarithm, MatrixDataType};
+use crate::matrix::{Logarithm, MatrixDataType};
+use crate::models::gauss_markov::Exponential;
 use crate::observations::innovation_factor::is_number;
 
 /// Returns the number of values a [`ParticleFilter`] with `particles` particles needs as its
