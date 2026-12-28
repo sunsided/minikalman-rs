@@ -194,6 +194,7 @@ fn run(flight: &[Sample], timing: Timing) -> Outcome {
     let mut on_the_way = None;
     let mut squares = [0.0; 2];
     let mut nis = 0.0;
+    let mut fixes = 0;
     let mut after_arrival = Vec::new();
 
     for (step, sample) in flight.iter().enumerate() {
@@ -227,10 +228,12 @@ fn run(flight: &[Sample], timing: Timing) -> Outcome {
                 };
                 assert!(status.is_applied(), "a fix was not applied: {status:?}");
                 nis += gnss.nis();
+                fixes += 1;
             }
 
             if step == arrival {
                 after_arrival.push(filter.state_vector().get_row(0));
+                on_the_way = None;
             }
         }
 
@@ -246,7 +249,7 @@ fn run(flight: &[Sample], timing: Timing) -> Outcome {
     Outcome {
         position_rms,
         velocity_rms,
-        mean_nis: nis / (STEPS / STEPS_PER_FIX) as f32,
+        mean_nis: nis / fixes as f32,
         after_arrival,
     }
 }
