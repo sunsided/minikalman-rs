@@ -249,6 +249,36 @@ fn rejected_measurements_change_nothing() {
     assert!((filter.nis() - 0.005).abs() < 1e-12);
 }
 
+/// With a small `s`, `y/s` overflows here although the NIS `y²/s` fits.
+#[cfg(feature = "fixed")]
+#[test]
+fn fixed_point_gates_an_outlier_with_a_small_innovation_variance() {
+    let variance = I16F16::from_bits(1);
+    let z = c::<I16F16>(0.6);
+    let gate = c::<I16F16>(6.63);
+
+    let mut storage = FilterStorage::<1, I16F16>::new(c(0.0));
+    let mut observation_storage = ObservationStorage::<1, 1, I16F16>::new(c(0.0));
+    let mut regular = storage.build();
+    let mut sensor = observation_storage.build();
+    regular.estimate_covariance_mut().as_mut_slice()[0] = variance;
+    sensor.observation_matrix_mut().as_mut_slice()[0] = c(1.0);
+    sensor.measurement_vector_mut().as_mut_slice()[0] = z;
+    sensor.set_gate(Some(gate));
+    assert_eq!(regular.correct(&mut sensor), CorrectionStatus::Gated);
+
+    let mut workspace = [c::<I16F16>(0.0); workspace_len(1)];
+    let mut dynamic = DynamicKalman::new(1, &mut workspace).unwrap();
+    dynamic.estimate_covariance_mut()[0] = variance;
+    dynamic.set_gate(Some(gate));
+    let status = dynamic.correct_scalar(&[c(1.0)], z, c(0.0));
+
+    assert_eq!(status, CorrectionStatus::Gated);
+    assert_eq!(dynamic.nis(), sensor.nis());
+    assert_eq!(dynamic.state_vector(), [c::<I16F16>(0.0)]);
+    assert_eq!(dynamic.estimate_covariance(), [variance]);
+}
+
 #[test]
 fn workspace_must_be_large_enough() {
     assert_eq!(workspace_len(3), 42);

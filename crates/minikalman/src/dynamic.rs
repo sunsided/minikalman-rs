@@ -362,7 +362,13 @@ where
             return CorrectionStatus::NotPositiveDefinite;
         }
 
-        self.nis = y * (y / s);
+        self.nis = if T::SQUARE_ROOT_FREE_GAIN {
+            y * (y / s)
+        } else {
+            // In fixed point, y/s can overflow although y²/s fits.
+            let whitened = y * s.square_root().recip();
+            whitened * whitened
+        };
         if !is_number(self.nis) {
             return CorrectionStatus::NotPositiveDefinite;
         }
