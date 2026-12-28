@@ -1,12 +1,13 @@
 //! # Kalman Filters for Embedded Targets
 //!
-//! minikalman is a set of Kalman filters for desktop and microcontroller alike: nothing is
-//! allocated at runtime, and every matrix lives in a buffer whose size is known at compile time,
-//! in a `static`, on the stack, or on the heap if you'd rather have that. It covers the regular,
-//! extended and unscented filters, the information, UD and square-root forms, RTS and fixed-lag
-//! smoothers, a fixed-gain (Luenberger) observer, a particle filter and recursive least squares, in
-//! `f32`, `f64` and, except for the square-root and particle filters, the Q16.16 and Q32.32 types of
-//! the [`fixed`](https://docs.rs/fixed) crate.
+//! minikalman is a set of Kalman filters for desktop and microcontroller alike: nothing is allocated
+//! at runtime, and every matrix lives in a buffer whose size is known at compile time, in a
+//! `static`, on the stack, or on the heap if you'd rather have that. If only the running program
+//! knows the number of states, [one linear filter](dynamic) works in a slice that you provide. The
+//! crate covers the regular, extended and unscented filters, the information, UD and square-root
+//! forms, RTS and fixed-lag smoothers, a fixed-gain (Luenberger) observer, a particle filter and
+//! recursive least squares, in `f32`, `f64` and, except for the square-root and particle filters,
+//! the Q16.16 and Q32.32 types of the [`fixed`](https://docs.rs/fixed) crate.
 //!
 //! It started out as the Rust port of the [kalman-clib](https://github.com/sunsided/kalman-clib/)
 //! C library for microcontrollers and of [libfixkalman](https://github.com/sunsided/libfixkalman)
@@ -23,7 +24,7 @@
 //! If allocation is available (via `std` or `alloc` crate features), the [`KalmanFilterBuilder`](regular::builder::KalmanFilterBuilder) can be
 //! used to quickly create a [`RegularKalman`](regular::RegularKalman) filter instance with all necessary buffers, alongside
 //! [`Control`](regular::Control) and [`Observation`](regular::RegularObservation) instances.
-//! Similar types exist for Extended Kalman Filters.
+//! Similar types exist for the extended and unscented filters.
 //!
 //! ## Choosing a Filter
 //!
@@ -229,6 +230,24 @@
 //! }
 //! # }
 //! ```
+//!
+//! ## Rotations and Poses
+//!
+//! A heading, an attitude or a pose is not a vector, so adding a correction to it does not work.
+//! [`manifold::ManifoldKalman`] keeps such a state in your own type and estimates a small error around
+//! it. It works as an extended filter, or as an unscented one that needs no Jacobians
+//! ([`ManifoldKalman::unscented`](manifold::ManifoldKalman::unscented)).
+//!
+//! ## Beliefs With Several Peaks
+//!
+//! A Kalman filter describes its estimate with one peak. If the state could be in several places, such
+//! as on either side of a beacon, there are two ways:
+//!
+//! - **A few known possibilities:** run one filter for each and compare their
+//!   [likelihoods](#likelihood-of-a-model), as in the `filter-bank` example.
+//! - **Many possibilities:** use a [`particle::ParticleFilter`]. It is by far the most expensive filter
+//!   here. If some states are linear, each particle can carry a Kalman filter for them, which needs far
+//!   fewer particles.
 //!
 //! ## Delayed Measurements
 //!
