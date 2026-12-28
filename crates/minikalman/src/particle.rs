@@ -73,6 +73,18 @@
 //! # }
 //! ```
 //!
+//! ## A Kalman filter in each particle
+//!
+//! Often, some states are linear once the others are known, for example a sensor offset for a given
+//! position. Then sample only the other states, and let each particle carry the mean and covariance of a
+//! Kalman filter for the linear ones. This is a Rao-Blackwellized particle filter. It needs far fewer
+//! particles, because it has fewer states to guess.
+//!
+//! In the closure of [`correct`](ParticleFilter::correct), correct that Kalman filter and return its
+//! [`log_likelihood`](crate::regular::RegularObservation::log_likelihood). All particles can share one
+//! observation. The `rao-blackwellized` example does this for a robot with a wrong clock, and explains
+//! which states qualify.
+//!
 //! ## Memory and time
 //!
 //! The filter needs one `S` and two `T` per particle. For a planar pose in `f32`, that is 20 bytes, or

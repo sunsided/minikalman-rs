@@ -109,6 +109,11 @@ path = "examples/global_localization.rs"
 required-features = ["std"]
 
 [[example]]
+name = "rao-blackwellized"
+path = "examples/rao_blackwellized.rs"
+required-features = ["std"]
+
+[[example]]
 name = "seasonal-period"
 path = "examples/seasonal_period.rs"
 required-features = ["std"]
