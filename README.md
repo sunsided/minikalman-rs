@@ -897,6 +897,16 @@ It is by far the most expensive filter here: the example needs 10 KB for 500 par
 takes about 1.5 million instructions on a Cortex-M4F. Most of them are the sine and cosine in the
 motion model.
 
+If some states are linear once the others are known, let each particle carry a Kalman filter for them (a
+Rao-Blackwellized particle filter). In the
+[`rao-blackwellized`](https://github.com/sunsided/minikalman-rs/blob/main/crates/minikalman/examples/rao_blackwellized.rs)
+example, the robot also has a wrong clock. With 1000 particles, this finds it 74 % of the time, and
+sampling all states finds it 12 % of the time:
+
+```shell
+cargo run --example rao-blackwellized --features=std
+```
+
 For attitudes and poses, which live on a Lie group rather than in a vector space, use
 [`ManifoldKalman`](https://docs.rs/minikalman/latest/minikalman/manifold/index.html). It owns the
 state in whatever type you keep it, estimates a small error around it, and moves that error into the

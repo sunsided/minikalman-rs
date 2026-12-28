@@ -146,6 +146,8 @@ jobs:
         run: cargo run --example=range-only --no-default-features --features=std
       - name: Run global localization example
         run: cargo run --example=global-localization --no-default-features --features=std
+      - name: Run Rao-Blackwellized particle filter example
+        run: cargo run --example=rao-blackwellized --no-default-features --features=std
       - name: Run filter! DSL example
         run: cargo run --example=filter-dsl --no-default-features --features=std
       - name: Run tests (std)

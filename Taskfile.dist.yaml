@@ -197,6 +197,13 @@ tasks:
     cmds:
       - "{{.CARGO}} run --example global-localization --features std"
 
+  example:particle:rao-blackwellized:
+    desc: Run the Rao-Blackwellized example (a Kalman filter inside each particle)
+    aliases:
+      - example:rao-blackwellized
+    cmds:
+      - "{{.CARGO}} run --example rao-blackwellized --features std"
+
   # Unscented Kalman Filter examples
   example:ukf:radar-2d:
     desc: Run the radar-2d UKF example (macro-based buffer construction)
