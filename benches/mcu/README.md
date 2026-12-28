@@ -223,6 +223,25 @@ scalar sensor in the same tick. The delay changes neither
 that nor the memory: `SnapshotStorage<12>` takes 1 200 bytes, and `delayed_stack_per_op` is 968 B
 and 996 B on the M4F, and 1 132 B and 1 836 B on the M0+.
 
+## Particle filter
+
+`TYPES=particle` measures a `ParticleFilter` with 500 particles that localizes a planar pose from the
+ranges to two beacons (#219). It is not in the default set. The rows `particle/…` include the motion
+and range models. The rows `particle-core/…` use closures that do almost nothing. Mean instructions per
+call on the Cortex-M4F:
+
+| operation | `opt-level = "s"` | `opt-level = 3` |
+|---|---:|---:|
+| `particle/predict` | 1 261 430 | 1 163 791 |
+| `particle/correct` | 158 644 | 103 220 |
+| `particle-core/correct` | 52 150 | 43 861 |
+| `particle-core/effective_sample_size` | 2 014 | 1 523 |
+| `particle-core/mean_3` | 21 529 | 4 163 |
+| `particle-core/resample` | 46 620 | 29 958 |
+
+Most of `predict` is `libm::sincosf`, which computes in `f64` in software. The particles and the
+workspace take 10 000 bytes.
+
 ## Reproducing
 
 Requirements: Renode on `PATH` (tested with 1.17.0), a stable Rust toolchain with
@@ -238,6 +257,7 @@ TARGETS=thumbv7em-none-eabihf TYPES=sqrt-check benches/mcu/run.sh   # f32 sqrt =
 TYPES="nav nav-libm" benches/mcu/run.sh             # only the navigation workloads
 TYPES=nav HEAD_FEATURES=manifold benches/mcu/run.sh  # plus the same on ManifoldKalman
 TYPES=nav HEAD_FEATURES=delayed benches/mcu/run.sh   # plus delayed GNSS on DelayedKalman
+TARGETS=thumbv7em-none-eabihf TYPES=particle benches/mcu/run.sh   # the particle filter
 task bench:mcu
 ```
 

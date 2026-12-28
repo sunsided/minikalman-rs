@@ -20,6 +20,13 @@ This project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   ([#232]).
 - Added the `range-only` example, which tracks a point from its distance to a beacon and compares a
   Cartesian with a polar error, both extended and unscented.
+- Added the `particle` module with `ParticleFilter`, for beliefs with several peaks. The caller provides
+  the memory and the random numbers, and a particle can be any type that is `Clone`. It needs `f32` or
+  `f64` weights ([#219]).
+- Added the trait `Exponential` for `f32` and `f64`, and `CorrectionStatus::NoLikelihood` for a
+  measurement that no particle can explain ([#219]).
+- Added the `global-localization` example, which finds a robot from its distance to two beacons with a
+  particle filter.
 
 ### Changed
 
@@ -649,6 +656,7 @@ This project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 [#202]: https://github.com/sunsided/minikalman-rs/issues/202
 [#209]: https://github.com/sunsided/minikalman-rs/issues/209
 [#218]: https://github.com/sunsided/minikalman-rs/issues/218
+[#219]: https://github.com/sunsided/minikalman-rs/issues/219
 [#229]: https://github.com/sunsided/minikalman-rs/issues/229
 [#232]: https://github.com/sunsided/minikalman-rs/issues/232
 [#185]: https://github.com/sunsided/minikalman-rs/issues/185

@@ -45,6 +45,9 @@ pub enum CorrectionStatus {
     /// snapshot of the state the measurement belongs to, so the measurement was skipped. It was
     /// never captured, or already used, replaced or released.
     NoSnapshot,
+    /// No particle of a [`ParticleFilter`](crate::particle::ParticleFilter) could explain the
+    /// measurement, so the measurement was skipped and the weights were kept.
+    NoLikelihood,
 }
 
 impl CorrectionStatus {

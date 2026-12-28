@@ -65,6 +65,16 @@ pub trait Logarithm: MatrixDataType {
     fn logarithm(self) -> Self;
 }
 
+/// The exponential function, for the weights of a
+/// [`ParticleFilter`](crate::particle::ParticleFilter).
+///
+/// Implemented for `f32` and `f64` with a float backend (`std`, `libm` or `micromath`), but not
+/// for the fixed-point types.
+pub trait Exponential: MatrixDataType {
+    /// Calculates `e` to the power of `self`.
+    fn exponential(self) -> Self;
+}
+
 /// The trigonometric functions of a [`MatrixDataType`], for
 /// [`So2`](crate::manifold::So2) and [`So3`](crate::manifold::So3).
 ///
@@ -266,6 +276,44 @@ impl Logarithm for f64 {
         #[cfg(all(feature = "micromath", not(any(feature = "std", feature = "libm"))))]
         {
             micromath::F32Ext::ln(self as f32) as f64
+        }
+    }
+}
+
+#[cfg(any(feature = "std", feature = "libm", feature = "micromath"))]
+impl Exponential for f32 {
+    /// Calculates `e` to the power of `self`; approximate with `micromath`.
+    fn exponential(self) -> Self {
+        #[cfg(feature = "std")]
+        {
+            self.exp()
+        }
+        #[cfg(all(feature = "libm", not(feature = "std")))]
+        {
+            libm::expf(self)
+        }
+        #[cfg(all(feature = "micromath", not(any(feature = "std", feature = "libm"))))]
+        {
+            micromath::F32Ext::exp(self)
+        }
+    }
+}
+
+#[cfg(any(feature = "std", feature = "libm", feature = "micromath"))]
+impl Exponential for f64 {
+    /// Calculates `e` to the power of `self`; in `f32` and approximate with `micromath`.
+    fn exponential(self) -> Self {
+        #[cfg(feature = "std")]
+        {
+            self.exp()
+        }
+        #[cfg(all(feature = "libm", not(feature = "std")))]
+        {
+            libm::exp(self)
+        }
+        #[cfg(all(feature = "micromath", not(any(feature = "std", feature = "libm"))))]
+        {
+            micromath::F32Ext::exp(self as f32) as f64
         }
     }
 }

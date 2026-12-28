@@ -10,9 +10,9 @@ minikalman is a set of Kalman filters for desktop and microcontroller alike: not
 at runtime, and every matrix lives in a buffer whose size is known at compile time, in a `static`,
 on the stack, or on the heap if you'd rather have that. It covers the regular, extended and
 unscented filters, the information, UD and square-root forms, RTS and fixed-lag smoothers, a
-fixed-gain (Luenberger) observer and recursive least squares, in `f32`, `f64` and the Q16.16 and
-Q32.32 types of the [`fixed`](https://docs.rs/fixed) crate. It runs on a Cortex-M0+ without an FPU
-too; instruction counts for the Cortex-M4F and M0+ are measured in Renode (see [`benches/mcu`](https://github.com/sunsided/minikalman-rs/tree/main/benches/mcu)).
+fixed-gain (Luenberger) observer, a particle filter and recursive least squares, in `f32`, `f64`
+and, except for the square-root and particle filters, the Q16.16 and Q32.32 types of the
+[`fixed`](https://docs.rs/fixed) crate. It runs on a Cortex-M0+ without an FPU too; instruction counts for the Cortex-M4F and M0+ are measured in Renode (see [`benches/mcu`](https://github.com/sunsided/minikalman-rs/tree/main/benches/mcu)).
 
 It started out as the Rust port of my [kalman-clib](https://github.com/sunsided/kalman-clib/) C
 library for microcontrollers and of [libfixkalman](https://github.com/sunsided/libfixkalman) for
@@ -49,6 +49,8 @@ flowchart LR
     steady{{"fixed model and rate,<br/>no P needed?"}}
     luenberger["regular<br/>LuenbergerObserver<br/>(fixed gain, no covariance,<br/>MCU-cheap; gain from settle_gain)"]
     fusion{{"many sensors,<br/>fused independently?"}}
+    peaks{{"several peaks,<br/>e.g. position ambiguous?"}}
+    particle["particle<br/>ParticleFilter<br/>(floating point, expensive)"]
     jacobians{{"Jacobians available,<br/>mild nonlinearity?"}}
     definite{{"P loses definiteness?<br/>(f32, fixed point)"}}
     size{{"number of states known<br/>only at runtime?"}}
@@ -83,7 +85,9 @@ flowchart LR
     definite -- yes --> square_root
     definite -- yes --> ud
     fusion -- yes --> information
-    linear -- no --> jacobians
+    linear -- no --> peaks
+    peaks -- yes --> particle
+    peaks -- no --> jacobians
     jacobians -- yes --> curved
     curved -- no --> extended
     curved -- yes --> manifold
@@ -876,6 +880,22 @@ example runs five small extended filters side by side and weighs them by `log_li
 ```shell
 cargo run --example filter-bank --features=std
 ```
+
+If there are too many possibilities for one filter each, use
+[`ParticleFilter`](https://docs.rs/minikalman/latest/minikalman/particle/index.html). It describes the
+belief with a few hundred weighted guesses, so it can have any shape. You provide the memory and the
+random numbers, and particles can be any type that is `Clone`. The
+[`global-localization`](https://github.com/sunsided/minikalman-rs/blob/main/crates/minikalman/examples/global_localization.rs)
+example finds a robot from its distance to two beacons, although two mirrored paths fit the
+measurements until it turns:
+
+```shell
+cargo run --example global-localization --features=std
+```
+
+It is by far the most expensive filter here: the example needs 10 KB for 500 particles, and one step
+takes about 1.5 million instructions on a Cortex-M4F. Most of them are the sine and cosine in the
+motion model.
 
 For attitudes and poses, which live on a Lie group rather than in a vector space, use
 [`ManifoldKalman`](https://docs.rs/minikalman/latest/minikalman/manifold/index.html). It owns the
