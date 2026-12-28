@@ -31,13 +31,15 @@
 //!
 //! ## Measurements
 //!
-//! [`correct_scalar`](DynamicKalman::correct_scalar) takes one measurement at a time, as a row of `H`.
-//! For a sensor with several values whose noise is independent, call it once per value. The result is
-//! the same as that of one correction with all of them, and no matrix has to be factored. Values with
-//! correlated noise must be decorrelated first.
+//! [`correct_scalar`](DynamicKalman::correct_scalar) takes one measured value, as a row of `H`. For a
+//! sensor with several values whose noise is independent, you can call it once per value. The result
+//! is the same as that of one correction with all of them, but the [gate](DynamicKalman::set_gate)
+//! decides about each value on its own.
 //!
-//! The [gate](DynamicKalman::set_gate) then also decides about each value on its own, not about the
-//! whole measurement.
+//! [`correct`](DynamicKalman::correct) takes all `m` values of a measurement at once, with a full
+//! noise covariance `R`. Use it if the noise of the values is correlated, or if the gate must accept
+//! or reject the measurement as a whole. It needs a scratch slice of [`scratch_len`] values, which
+//! several sensors can share.
 //!
 //! ## Example
 //!
@@ -84,6 +86,16 @@ pub const fn workspace_len(states: usize) -> usize {
     4 * states * states + 2 * states
 }
 
+/// Returns the number of values that [`DynamicKalman::correct`] needs as its scratch for a filter with
+/// `states = n` and a measurement of `measurements = m` values, `m·n + m² + m`.
+///
+/// This is a `const fn`, so it can size an array. It grows with both arguments, so a scratch for the
+/// largest filter and the largest measurement fits all smaller ones.
+#[must_use]
+pub const fn scratch_len(states: usize, measurements: usize) -> usize {
+    measurements * (states + measurements + 1)
+}
+
 /// A linear Kalman filter whose number of states `n` is a runtime value.
 ///
 /// See the [module documentation](self) for when to use it. All matrices are row-major slices of
@@ -114,11 +126,20 @@ pub struct DynamicKalman<'a, T> {
     /// The NIS gate, or `None` to accept every measurement.
     gate: Option<T>,
 
-    /// The NIS of the last correction with a positive innovation variance.
+    /// The NIS of the last correction with a positive definite innovation covariance.
     nis: T,
 
-    /// The innovation variance `s` of the last correction, zero before the first one.
-    innovation_variance: T,
+    /// The determinant of the innovation covariance of the last correction, divided by
+    /// `4^determinant_exponent`. For one measured value, this is its innovation variance `s`. Zero
+    /// before the first correction.
+    determinant: T,
+
+    /// The power of four that was taken out of `determinant`, so that it neither overflows nor
+    /// underflows for many values. Zero for one value.
+    determinant_exponent: i32,
+
+    /// The number of values of the last measurement.
+    measurements: usize,
 }
 
 impl<'a, T> DynamicKalman<'a, T>
@@ -159,7 +180,9 @@ where
             temp_x,
             gate: None,
             nis: T::zero(),
-            innovation_variance: T::zero(),
+            determinant: T::zero(),
+            determinant_exponent: 0,
+            measurements: 1,
         })
     }
 
@@ -224,38 +247,55 @@ where
     /// exceeds `threshold` is skipped and leaves the state and covariance unchanged.
     ///
     /// A value of `6.63` rejects about 1 % of the measurements of a consistent filter (chi-square
-    /// with one degree of freedom). `None`, the default, disables the gate.
+    /// with one degree of freedom). [`correct`](Self::correct) compares the NIS of the whole
+    /// measurement, so use the quantile for its `m` degrees of freedom there, e.g. `9.21` for two.
+    /// `None`, the default, disables the gate.
     pub fn set_gate(&mut self, threshold: Option<T>) {
         self.gate = threshold;
     }
 
-    /// Returns the normalized innovation squared `y²/s` of the last correction, with the innovation
-    /// `y = z − h×x` and its variance `s = h×P×hᵀ + r`.
+    /// Returns the normalized innovation squared `yᵀ×S⁻¹×y` of the last correction, with the innovation
+    /// `y = z − H×x` and its covariance `S = H×P×Hᵀ + R`. For one value, this is `y²/s`.
     ///
-    /// For a consistent filter it averages to one. A [gated](Self::set_gate) correction also sets
-    /// it. One whose `s` is not positive keeps the previous value. It is zero before the first
-    /// correction.
+    /// For a consistent filter it averages to the number of values. A [gated](Self::set_gate)
+    /// correction also sets it. One whose `S` is not positive definite keeps the previous value. It is
+    /// zero before the first correction.
     #[must_use]
     pub fn nis(&self) -> T {
         self.nis
     }
 
-    /// Returns the Gaussian log-likelihood of the last measurement, `−½·(ln 2π + ln s + y²/s)`.
+    /// Returns the Gaussian log-likelihood of the last measurement with `m` values,
+    /// `−½·(m·ln 2π + ln det S + yᵀ×S⁻¹×y)`.
     ///
     /// The sum over all corrections of a run is the log-likelihood of the measurements under the
     /// model, which compares models of different size (see
     /// [Likelihood of a Model](crate#likelihood-of-a-model)). It is also set by a
-    /// [gated](Self::set_gate) correction. It is `NaN` if the innovation variance was not positive,
-    /// and before the first correction.
+    /// [gated](Self::set_gate) correction. It is `NaN` if `S` was not positive definite, and
+    /// before the first correction.
     ///
-    /// Only for `f32` and `f64` with a float backend, see [`Logarithm`].
+    /// Only for `f32` and `f64` with a float backend, see [`Logarithm`]. For an own number type that
+    /// keeps [`SQUARE_ROOT_FREE_GAIN`](MatrixDataType::SQUARE_ROOT_FREE_GAIN) at `false`, it is `NaN`
+    /// after [`correct`](Self::correct).
     #[must_use]
     pub fn log_likelihood(&self) -> T
     where
         T: Logarithm,
     {
-        let variance = [self.innovation_variance];
-        crate::observations::log_likelihood(&MatrixData::new_ref::<1, 1, T>(&variance), self.nis)
+        let determinant = [self.determinant];
+        let determinant = MatrixData::new_ref::<1, 1, T>(&determinant);
+        let one_value = crate::observations::log_likelihood(&determinant, self.nis);
+        if self.measurements == 1 && self.determinant_exponent == 0 {
+            return one_value;
+        }
+
+        // The terms that `one_value` leaves out: ln 2π for the other values and the scale of det S.
+        let others = float::<T>(self.measurements as f64 - 1.0);
+        let exponent = float::<T>(f64::from(self.determinant_exponent));
+        let ln_two_pi = float::<T>(1.837_877_066_409_345_5);
+        let two = T::one() + T::one();
+
+        one_value - (others * ln_two_pi / two + exponent * two.logarithm())
     }
 
     /// Performs the time update: `x ← A×x` and `P ← A×P×Aᵀ + Q`.
@@ -357,18 +397,14 @@ where
 
         let y = z - dot(h, self.x);
         let s = dot(h, self.temp_x) + r;
-        self.innovation_variance = s;
+        self.determinant = s;
+        self.determinant_exponent = 0;
+        self.measurements = 1;
         if s <= T::zero() || !is_finite(s) {
             return CorrectionStatus::NotPositiveDefinite;
         }
 
-        self.nis = if T::SQUARE_ROOT_FREE_GAIN {
-            y * (y / s)
-        } else {
-            // In fixed point, y/s can overflow although y²/s fits.
-            let whitened = y * s.square_root().recip();
-            whitened * whitened
-        };
+        self.nis = normalized_square(y, s);
         if !is_number(self.nis) {
             return CorrectionStatus::NotPositiveDefinite;
         }
@@ -379,6 +415,193 @@ where
 
         self.apply_gain(y, s);
         CorrectionStatus::Applied
+    }
+
+    /// Corrects the estimate with a measurement `z = H×x + v` of `m` values, where `v` has the
+    /// covariance `R`.
+    ///
+    /// The values may have correlated noise, and the [gate](Self::set_gate) accepts or rejects them
+    /// together. There may be more values than states. An empty `z` changes nothing.
+    ///
+    /// Factors the innovation covariance `S = H×P×Hᵀ + R` as `L×D×Lᵀ`, without square roots in floating
+    /// point. The values of `L⁻¹×y` are independent, so each one then corrects the estimate as in
+    /// [`correct_scalar`](Self::correct_scalar). For `m = 1`, both give the same result bit for bit.
+    ///
+    /// ## Arguments
+    /// * `h` - The observation matrix `H` (`m × n`, row-major).
+    /// * `z` - The measured values (`m` values).
+    /// * `r` - The measurement noise covariance `R` (`m × m`), symmetric; only the lower triangle is
+    ///   read. It may be singular while `S` is positive definite.
+    /// * `scratch` - At least [`scratch_len(n, m)`](scratch_len) values. Their content does not matter,
+    ///   so all sensors can use the same slice.
+    ///
+    /// ## Status
+    /// Returns [`CorrectionStatus::NotPositiveDefinite`] if `S` is not positive definite or not finite,
+    /// or if the innovation is `NaN`, and [`CorrectionStatus::Gated`] if the NIS exceeds the gate. Both
+    /// leave `x` and `P` unchanged.
+    ///
+    /// # Panics
+    ///
+    /// Panics if `h` or `r` does not have the size given by `z`, or if `scratch` is too short.
+    ///
+    /// ## Example
+    ///
+    /// ```
+    /// # #[cfg(any(feature = "std", feature = "libm", feature = "micromath"))] {
+    /// use minikalman::dynamic::{DynamicKalman, scratch_len, workspace_len};
+    ///
+    /// let mut workspace = [0.0_f32; workspace_len(2)];
+    /// let mut scratch = [0.0_f32; scratch_len(2, 2)];
+    ///
+    /// let mut filter = DynamicKalman::new(2, &mut workspace).expect("the workspace is large enough");
+    /// filter.estimate_covariance_mut().copy_from_slice(&[1.0, 0.0, 0.0, 1.0]);
+    /// filter.set_gate(Some(9.21)); // 1 % for two values
+    ///
+    /// // Both values share a part of their noise.
+    /// let h = [1.0, 0.0, 0.0, 1.0];
+    /// let r = [0.2, 0.1, 0.1, 0.2];
+    /// let status = filter.correct(&h, &[0.5, -0.5], &r, &mut scratch);
+    /// assert!(status.is_applied());
+    /// # }
+    /// ```
+    pub fn correct(&mut self, h: &[T], z: &[T], r: &[T], scratch: &mut [T]) -> CorrectionStatus {
+        let (n, m) = (self.states, z.len());
+        assert_eq!(h.len(), m * n, "one row of H per measured value");
+        assert_eq!(
+            r.len(),
+            m * m,
+            "R is square, with one row per measured value"
+        );
+        assert!(
+            scratch.len() >= scratch_len(n, m),
+            "the scratch is too short"
+        );
+
+        let (pht, rest) = scratch.split_at_mut(m * n);
+        let (factor, rest) = rest.split_at_mut(m * m);
+        let y = &mut rest[..m];
+
+        // The likelihood is `NaN` unless all of `S` turns out to be positive definite.
+        self.determinant = T::zero();
+        let Some(nis) = self.whiten(h, z, r, pht, factor, y) else {
+            return CorrectionStatus::NotPositiveDefinite;
+        };
+
+        self.nis = nis;
+        self.measurements = m;
+        if T::SQUARE_ROOT_FREE_GAIN {
+            // Only floating point has a likelihood; the scaling could overflow a fixed-point type.
+            self.set_determinant((0..m).map(|i| factor[i * m + i]));
+        }
+
+        if !is_number(nis) {
+            return CorrectionStatus::NotPositiveDefinite;
+        }
+
+        if self.gate.is_some_and(|gate| nis > gate) {
+            return CorrectionStatus::Gated;
+        }
+
+        for (i, (pht, &y)) in pht.chunks_exact(n).zip(&*y).enumerate() {
+            self.temp_x.copy_from_slice(pht);
+            self.apply_gain(y, factor[i * m + i]);
+        }
+
+        CorrectionStatus::Applied
+    }
+
+    /// Factors `S = H×P×Hᵀ + R = L×D×Lᵀ` and turns the measurement into `m` independent values.
+    ///
+    /// Only reads the estimate. Afterwards, `factor` (`m × m`) holds the variances `D` on its diagonal
+    /// and `L` below, `y` (`m` values) holds `L⁻¹×(z − H×x)`, and `pht` (`m × n`) holds
+    /// `L⁻¹×H×P`. Row `i` of `pht` is `P×hᵀ` as a scalar correction with value `i` finds it after the
+    /// corrections with all values before it.
+    ///
+    /// Returns the NIS, or `None` if `S` is not positive definite or not finite.
+    fn whiten(
+        &self,
+        h: &[T],
+        z: &[T],
+        r: &[T],
+        pht: &mut [T],
+        factor: &mut [T],
+        y: &mut [T],
+    ) -> Option<T> {
+        let (n, m) = (self.states, z.len());
+        let mut nis = T::zero();
+
+        for (i, h_i) in h.chunks_exact(n).enumerate() {
+            let (pht_before, pht) = pht.split_at_mut(i * n);
+            let pht = &mut pht[..n];
+            for (value, p) in pht.iter_mut().zip(self.P.chunks_exact(n)) {
+                *value = dot(p, h_i);
+            }
+
+            let (factor_before, row) = factor.split_at_mut(i * m);
+            let mut residual = z[i] - dot(h_i, self.x);
+            let mut variance = dot(h_i, pht) + r[i * m + i];
+
+            // Row i of L×D, by forward substitution.
+            for (k, h_k) in h.chunks_exact(n).enumerate().take(i) {
+                let covariance = dot(h_k, pht) + r[i * m + k];
+                row[k] = covariance - dot(&factor_before[k * m..k * m + k], &row[..k]);
+            }
+
+            // Take out what the values before this one already explain.
+            for (k, pht_k) in pht_before.chunks_exact(n).enumerate() {
+                let l = row[k] / factor_before[k * m + k];
+                variance -= l * row[k];
+                residual -= l * y[k];
+                for (value, &before) in pht.iter_mut().zip(pht_k) {
+                    *value -= l * before;
+                }
+                row[k] = l;
+            }
+
+            if variance <= T::zero() || !is_finite(variance) {
+                return None;
+            }
+
+            row[i] = variance;
+            y[i] = residual;
+            nis += normalized_square(residual, variance);
+        }
+
+        Some(nis)
+    }
+
+    /// Stores the product of the positive, finite `variances` as the determinant of `S`.
+    ///
+    /// Moves powers of four into the exponent, which is exact in floating point.
+    fn set_determinant(&mut self, variances: impl Iterator<Item = T>) {
+        let two = T::one() + T::one();
+        let four = two * two;
+        let quarter = four.recip();
+        let (mut product, mut exponent) = (T::one(), 0);
+
+        for mut factor in variances {
+            while factor >= four {
+                factor = factor * quarter;
+                exponent += 1;
+            }
+            while factor < quarter {
+                factor = factor * four;
+                exponent -= 1;
+            }
+
+            // Both factors are in [¼, 4), so the product is in [1/16, 16).
+            product = product * factor;
+            if product >= four {
+                product = product * quarter;
+                exponent += 1;
+            } else if product < quarter {
+                product = product * four;
+                exponent -= 1;
+            }
+        }
+
+        self.determinant = product;
+        self.determinant_exponent = exponent;
     }
 
     /// Applies the gain `k = P×hᵀ/s` to the state and the covariance, with `P×hᵀ` in `temp_x`.
@@ -403,6 +626,29 @@ where
             }
         }
     }
+}
+
+/// Returns `y²/s` for a positive `s`.
+#[inline(always)]
+fn normalized_square<T>(y: T, s: T) -> T
+where
+    T: MatrixDataType,
+{
+    if T::SQUARE_ROOT_FREE_GAIN {
+        y * (y / s)
+    } else {
+        // In fixed point, y/s can overflow although y²/s fits.
+        let whitened = y * s.square_root().recip();
+        whitened * whitened
+    }
+}
+
+/// Converts `value` to the floating-point type `T`.
+fn float<T>(value: f64) -> T
+where
+    T: Logarithm,
+{
+    T::from_f64(value).expect("a float type holds every rounded f64 of this size")
 }
 
 /// Returns the dot product of two slices of the same length.

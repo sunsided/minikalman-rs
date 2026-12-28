@@ -10,6 +10,9 @@ This project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - Added the `dynamic` module with `DynamicKalman`, a linear filter whose number of states is a runtime
   value. All matrices live in one slice from the caller, so it does not allocate. It takes one scalar
   measurement at a time, with gate, NIS and log-likelihood, and works in fixed point ([#189]).
+- Added `DynamicKalman::correct`, which takes a measurement of several values with a full `R`. The
+  noise may be correlated, and the gate, NIS and log-likelihood describe the whole measurement. The
+  caller provides a scratch slice of `dynamic::scratch_len(n, m)` values ([#229]).
 - Added the `seasonal-period` example, which finds the period of a time series by comparing the
   likelihood of models with 1 to 24 states.
 - Added `ManifoldKalman::unscented`, an unscented error-state filter on manifolds. It needs no
@@ -646,6 +649,7 @@ This project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 [#202]: https://github.com/sunsided/minikalman-rs/issues/202
 [#209]: https://github.com/sunsided/minikalman-rs/issues/209
 [#218]: https://github.com/sunsided/minikalman-rs/issues/218
+[#229]: https://github.com/sunsided/minikalman-rs/issues/229
 [#232]: https://github.com/sunsided/minikalman-rs/issues/232
 [#185]: https://github.com/sunsided/minikalman-rs/issues/185
 [#186]: https://github.com/sunsided/minikalman-rs/issues/186
