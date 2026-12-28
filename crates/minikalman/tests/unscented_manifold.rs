@@ -64,6 +64,8 @@ fn matches_the_regular_filter_on_a_vector_space() {
         .copy_from_slice(&q);
     sensor.measurement_noise_covariance_mut().set_at(0, 0, 0.4);
 
+    assert_eq!(filter.direct_process_noise().as_slice(), q);
+
     for step in 0..30 {
         let z = (step as f64 * 0.3).sin();
         expected.predict();

@@ -565,12 +565,6 @@ where
     SigmaPropagated: SigmaPropagatedMatrix<STATES, NUM_SIGMA, T>,
     TempSigmaP: TempSigmaPMatrix<STATES, T>,
 {
-    /// Whether the square root is only good to a few percent, as that of `micromath` is.
-    const APPROXIMATE_ROOT: bool = cfg!(all(
-        feature = "micromath",
-        not(any(feature = "std", feature = "libm"))
-    ));
-
     #[allow(non_snake_case)]
     fn compute_weights(&mut self) {
         let n = T::from_usize(STATES).unwrap_or(T::zero());
@@ -908,11 +902,12 @@ where
 
     /// Replaces `P` by the covariance of the sigma points that were just drawn from it.
     ///
-    /// Both are the same up to rounding, unless the square root is only
-    /// [approximate](Self::APPROXIMATE_ROOT). A correction takes `K×S×Kᵀ` of the sigma points out of
-    /// `P`, so if they spread wider than `P`, a precise measurement would make a variance negative.
+    /// Both are the same up to rounding, unless the square root is only good to a few percent, as
+    /// that of `micromath` is. A correction takes `K×S×Kᵀ` of the sigma points out of `P`, so if they
+    /// spread wider than `P`, a precise measurement would make a variance negative.
     ///
     /// Keeps the old `P` in `temp_sigma_P` for [`end_correction`](Self::end_correction).
+    #[cfg(all(feature = "micromath", not(any(feature = "std", feature = "libm"))))]
     fn match_covariance_to_sigma_points(&mut self) {
         let sigma = self.sigma_points.as_matrix();
         let w = self.sigma_weights.as_matrix();
@@ -937,11 +932,18 @@ where
         }
     }
 
-    /// Marks the sigma points as used. After a correction that was not applied, also restores the `P`
-    /// from before [`match_covariance_to_sigma_points`](Self::match_covariance_to_sigma_points), if
-    /// `redrawn` says that this correction drew new points.
+    /// Marks the sigma points as used by a correction with the given status.
+    ///
+    /// With `micromath`, also restores the `P` from before
+    /// `match_covariance_to_sigma_points`, if `redrawn` says that this correction drew new points
+    /// and it was not applied.
+    #[cfg_attr(
+        not(all(feature = "micromath", not(any(feature = "std", feature = "libm")))),
+        allow(unused_variables)
+    )]
     fn end_correction(&mut self, status: CorrectionStatus, redrawn: bool) {
-        if Self::APPROXIMATE_ROOT && redrawn && !status.is_applied() {
+        #[cfg(all(feature = "micromath", not(any(feature = "std", feature = "libm"))))]
+        if redrawn && !status.is_applied() {
             self.temp_sigma_P
                 .as_matrix()
                 .copy_to(self.P.as_matrix_mut());
@@ -968,9 +970,8 @@ where
 
         self.compute_weights();
         self.generate_sigma_points();
-        if Self::APPROXIMATE_ROOT {
-            self.match_covariance_to_sigma_points();
-        }
+        #[cfg(all(feature = "micromath", not(any(feature = "std", feature = "libm"))))]
+        self.match_covariance_to_sigma_points();
 
         let sigma = self.sigma_points.as_matrix();
         let sigma_prop = self.sigma_propagated.as_matrix_mut();
