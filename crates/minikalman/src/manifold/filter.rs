@@ -3,18 +3,23 @@
 use super::Manifold;
 use crate::extended::ExtendedKalman;
 use crate::kalman::*;
-use crate::matrix::{MatrixDataType, MatrixMut, RowMajorSequentialData};
+use crate::matrix::{MatrixDataType, MatrixMut};
 use crate::observations::NoiseAdaptation;
 use crate::observations::robust::RobustCorrection;
 use crate::observations::scratch::CorrectionScratch;
 
-/// An error-state extended Kalman filter whose state `N` lives on a [`Manifold`].
+/// An error-state Kalman filter whose state `N` lives on a [`Manifold`].
 ///
 #[doc = diagram!("manifold-loop.mmd")]
 /// Wraps an [`ExtendedKalman`] `F` that estimates the error `ξ`, and owns the nominal state `X̂`.
 /// After every applied correction, the filter moves `ξ` into `X̂`, resets `P` with
 /// [`Manifold::reset_covariance`] and sets `ξ` to zero, so `X̂` is always the estimate. A
 /// correction that is not [applied](CorrectionStatus::is_applied) changes neither `X̂` nor `P`.
+///
+/// ## Extended or unscented
+/// [`new`](Self::new) takes the extended filter described here, which needs the Jacobians `A` and
+/// `H`. [`unscented`](ManifoldKalman::unscented) takes an
+/// [`UnscentedKalman`](crate::unscented::UnscentedKalman) instead, which only needs the models.
 ///
 /// ## Memory
 /// The buffers are those of the wrapped filter, from
@@ -430,16 +435,27 @@ where
             return status;
         }
 
-        let x = self.filter.state_vector_mut().as_matrix_mut();
-        let delta: [T; STATES] = core::array::from_fn(|i| x.get_at(i, 0));
-        x.set_zero();
-
+        let delta = take_error(self.filter.state_vector_mut().as_matrix_mut());
         let p = self.filter.estimate_covariance_mut().as_matrix_mut();
         self.nominal.reset_covariance(&delta, p);
         self.nominal.retract(&delta);
 
         status
     }
+}
+
+/// Returns the error `x` and sets it to zero.
+#[inline(always)]
+pub(super) fn take_error<const STATES: usize, T>(
+    x: &mut impl MatrixMut<STATES, 1, T>,
+) -> [T; STATES]
+where
+    T: MatrixDataType,
+{
+    let delta = core::array::from_fn(|i| x.get_at(i, 0));
+    x.set_zero();
+
+    delta
 }
 
 /// `P` is the covariance of the error around the nominal state.

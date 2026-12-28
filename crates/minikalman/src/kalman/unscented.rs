@@ -898,6 +898,11 @@ where
         status
     }
 
+    /// Makes the next correction redraw the sigma points, after `x` or `P` changed.
+    pub(crate) fn invalidate_sigma_points(&mut self) {
+        self.sigma_points_stale = true;
+    }
+
     /// Redraws the sigma points from the current state and covariance, without
     /// propagating them, if a correction already used the current set.
     ///

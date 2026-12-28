@@ -12,6 +12,11 @@ This project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   measurement at a time, with gate, NIS and log-likelihood, and works in fixed point ([#189]).
 - Added the `seasonal-period` example, which finds the period of a time series by comparing the
   likelihood of models with 1 to 24 states.
+- Added `ManifoldKalman::unscented`, an unscented error-state filter on manifolds. It needs no
+  Jacobians, only the models and a state that implements `Manifold`, `LocalDifference` and `Clone`
+  ([#232]).
+- Added the `range-only` example, which tracks a point from its distance to a beacon and compares a
+  Cartesian with a polar error, both extended and unscented.
 
 ### Changed
 
@@ -635,6 +640,7 @@ This project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 [#202]: https://github.com/sunsided/minikalman-rs/issues/202
 [#209]: https://github.com/sunsided/minikalman-rs/issues/209
 [#218]: https://github.com/sunsided/minikalman-rs/issues/218
+[#232]: https://github.com/sunsided/minikalman-rs/issues/232
 [#185]: https://github.com/sunsided/minikalman-rs/issues/185
 [#186]: https://github.com/sunsided/minikalman-rs/issues/186
 [#177]: https://github.com/sunsided/minikalman-rs/issues/177
