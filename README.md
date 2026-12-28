@@ -510,6 +510,10 @@ for n in 1..=8 {
 }
 ```
 
+For a sensor with several values, `correct` takes `H`, `z` and a full `R` at once. The noise may be
+correlated, and the gate then accepts or rejects the whole measurement. It needs a scratch slice of
+`scratch_len(n, m)` values, which all sensors can share.
+
 The [`seasonal-period`](https://github.com/sunsided/minikalman-rs/blob/main/crates/minikalman/examples/seasonal_period.rs)
 example finds the period of a time series by trying all of them in one workspace.
 
