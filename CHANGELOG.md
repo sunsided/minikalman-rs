@@ -26,6 +26,12 @@ This project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   per correction. At `opt-level = 3` nothing gets slower, and the results are the same bit for bit
   ([#201]).
 
+### Fixed
+
+- With the `micromath` backend, a second sigma point correction in a row could make a variance
+  negative, because the approximate square root spread the redrawn sigma points wider than `P`. `P` now
+  follows the points there. Results with `std`, `libm` and fixed point do not change.
+
 ## [0.9.2] - 2026-12-12
 
 [0.9.2]: https://github.com/sunsided/minikalman-rs/releases/tag/v0.9.2

@@ -565,6 +565,12 @@ where
     SigmaPropagated: SigmaPropagatedMatrix<STATES, NUM_SIGMA, T>,
     TempSigmaP: TempSigmaPMatrix<STATES, T>,
 {
+    /// Whether the square root is only good to a few percent, as that of `micromath` is.
+    const APPROXIMATE_ROOT: bool = cfg!(all(
+        feature = "micromath",
+        not(any(feature = "std", feature = "libm"))
+    ));
+
     #[allow(non_snake_case)]
     fn compute_weights(&mut self) {
         let n = T::from_usize(STATES).unwrap_or(T::zero());
@@ -781,6 +787,7 @@ where
         N: FnMut(&mut [T]),
         SigmaPropagated: AsMatrixMut<STATES, NUM_SIGMA, T>,
     {
+        let redrawn = self.sigma_points_stale;
         self.refresh_sigma_points();
         let lambda = self.lambda();
         let fix_state = Self::fix_state(self.state_residual);
@@ -802,7 +809,7 @@ where
             },
         );
         // Also after a back-out: the second pass leaves the sigma points shifted.
-        self.sigma_points_stale = true;
+        self.end_correction(status, redrawn);
         status
     }
 
@@ -872,6 +879,7 @@ where
         W: TemporaryResidualCovarianceInvertedMatrix<OBS, T>,
         SigmaPropagated: AsMatrixMut<STATES, NUM_SIGMA, T>,
     {
+        let redrawn = self.sigma_points_stale;
         self.refresh_sigma_points();
         let lambda = self.lambda();
         let fix_state = Self::fix_state(self.state_residual);
@@ -894,8 +902,52 @@ where
                 )
             },
         );
-        self.sigma_points_stale = true;
+        self.end_correction(status, redrawn);
         status
+    }
+
+    /// Replaces `P` by the covariance of the sigma points that were just drawn from it.
+    ///
+    /// Both are the same up to rounding, unless the square root is only
+    /// [approximate](Self::APPROXIMATE_ROOT). A correction takes `K×S×Kᵀ` of the sigma points out of
+    /// `P`, so if they spread wider than `P`, a precise measurement would make a variance negative.
+    ///
+    /// Keeps the old `P` in `temp_sigma_P` for [`end_correction`](Self::end_correction).
+    fn match_covariance_to_sigma_points(&mut self) {
+        let sigma = self.sigma_points.as_matrix();
+        let w = self.sigma_weights.as_matrix();
+        let p = self.P.as_matrix_mut();
+        p.copy_to(self.temp_sigma_P.as_matrix_mut());
+
+        // The centre point is the mean, so it adds nothing.
+        for i in 0..STATES {
+            for j in 0..=i {
+                let mut sum = T::zero();
+                for k in 1..NUM_SIGMA {
+                    let (di, dj) = (
+                        sigma.get(i, k) - sigma.get(i, 0),
+                        sigma.get(j, k) - sigma.get(j, 0),
+                    );
+                    sum += w.get(k, 0) * di * dj;
+                }
+
+                p.set(i, j, sum);
+                p.set(j, i, sum);
+            }
+        }
+    }
+
+    /// Marks the sigma points as used. After a correction that was not applied, also restores the `P`
+    /// from before [`match_covariance_to_sigma_points`](Self::match_covariance_to_sigma_points), if
+    /// `redrawn` says that this correction drew new points.
+    fn end_correction(&mut self, status: CorrectionStatus, redrawn: bool) {
+        if Self::APPROXIMATE_ROOT && redrawn && !status.is_applied() {
+            self.temp_sigma_P
+                .as_matrix()
+                .copy_to(self.P.as_matrix_mut());
+        }
+
+        self.sigma_points_stale = true;
     }
 
     /// Makes the next correction redraw the sigma points, after `x` or `P` changed.
@@ -916,6 +968,10 @@ where
 
         self.compute_weights();
         self.generate_sigma_points();
+        if Self::APPROXIMATE_ROOT {
+            self.match_covariance_to_sigma_points();
+        }
+
         let sigma = self.sigma_points.as_matrix();
         let sigma_prop = self.sigma_propagated.as_matrix_mut();
         for j in 0..NUM_SIGMA {
@@ -1382,6 +1438,7 @@ where
         F: FnMut(&SigmaPropagated, &mut M::ObservedSigmaPoints),
         N: FnMut(&mut [T]),
     {
+        let redrawn = self.sigma_points_stale;
         self.refresh_sigma_points();
         let lambda = self.lambda();
         let fix_state = Self::fix_state(self.state_residual);
@@ -1402,7 +1459,7 @@ where
                 )
             },
         );
-        self.sigma_points_stale = true;
+        self.end_correction(status, redrawn);
         status
     }
 }
