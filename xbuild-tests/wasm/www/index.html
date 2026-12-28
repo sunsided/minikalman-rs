@@ -493,6 +493,63 @@
         </dl>
       </div>
     </section>
+
+    <section class="wrap experiment" id="particles" aria-labelledby="particles-title">
+      <div class="notes">
+        <h2 id="particles-title">Particles: lost, and with a wrong clock</h2>
+        <p class="api"><code>particle::ParticleFilter</code>, with and without a <code>regular</code> Kalman correction in each particle</p>
+        <p>
+          A robot does not know where it is or which way it points. It measures its distance to three
+          <span style="color: var(--meas)">beacons</span> from the travel time of a signal, but its clock is wrong, so all
+          distances are too long or too short by the same unknown amount, which also drifts. One Gaussian cannot describe
+          that, so both filters use a cloud of guesses.
+        </p>
+        <p>
+          The <span style="color: var(--c1)">first filter</span> guesses all five values: position, heading, clock offset
+          and drift. The <span style="color: var(--c2)">second filter</span> guesses only the pose. For a known pose, the
+          clock is a linear problem, so each particle solves it with a small Kalman filter, whose likelihood is also the
+          weight of the particle. This is a Rao-Blackwellized particle filter.
+        </p>
+        <div class="knobs">
+          <label class="knob"><span>Particles per filter</span><input id="pt-count" type="range" min="50" max="2000" step="50" value="1000"><output for="pt-count"></output></label>
+          <label class="knob"><span>Range σ</span><input id="pt-sigma" type="range" min="0.1" max="1" step="0.1" value="0.3"><output for="pt-sigma"></output></label>
+          <label class="knob"><span>Noise seed (new start)</span><input id="pt-seed" type="range" min="1" max="300" step="1" value="18"><output for="pt-seed"></output></label>
+        </div>
+        <p class="seeing">
+          <strong>What you're seeing:</strong> many dots in one place mean a high probability. The beacons stand on a line,
+          so a path and its mirror image fit the distances equally well, until the robot starts to turn after 10 s. Here
+          the second filter has the robot from 14 s on, and the first one settles on a wrong place. That is typical: over
+          500 seeds with 1000 particles, the second filter ends within 0.5 m of the robot in 74&nbsp;% of the runs, and the
+          first one in 14&nbsp;%. Neither is certain, so try other seeds.
+        </p>
+        <p class="source">Read the experiment in <a href="https://github.com/sunsided/minikalman-rs/blob/main/xbuild-tests/wasm/src/particles.rs"><code>particles.rs</code></a>, the full <a href="https://github.com/sunsided/minikalman-rs/blob/main/crates/minikalman/examples/rao_blackwellized.rs"><code>rao_blackwellized</code></a> example, and the <a href="https://github.com/sunsided/minikalman-rs/blob/main/crates/minikalman/src/particle.rs"><code>particle</code></a> module.</p>
+      </div>
+      <div class="instrument">
+        <div class="scope-pair">
+          <div class="scope"><span class="scope-title">all five values sampled</span><canvas class="map square" id="pt-map0" role="img" aria-label="Map of the robot and the particles"></canvas></div>
+          <div class="scope"><span class="scope-title">clock in a Kalman filter</span><canvas class="map square" id="pt-map1" role="img" aria-label="Map of the robot and the particles"></canvas></div>
+        </div>
+        <div class="knob scrub">
+          <button id="pt-play" type="button">Play</button>
+          <input id="pt-time" type="range" min="0" max="30" step="1" value="9" aria-label="Time">
+          <output for="pt-time" id="pt-time-value"></output>
+        </div>
+        <div class="scope"><span class="scope-title">position error (m)</span><canvas id="pt-error" role="img" aria-label="Position error over time of both filters"></canvas></div>
+        <ul class="legend">
+          <li><span class="swatch dashed" style="--color: var(--truth)"></span>robot</li>
+          <li><span class="swatch dot" style="--color: var(--meas)"></span>beacon</li>
+          <li><span class="swatch dot" style="--color: var(--c1)"></span>all sampled</li>
+          <li><span class="swatch dot" style="--color: var(--c2)"></span>clock in a Kalman filter</li>
+          <li><span class="swatch tick" style="--color: var(--ink)"></span>cross: estimate</li>
+        </ul>
+        <dl class="readouts">
+          <div class="readout" id="pt-f0" style="--color: var(--c1)"><dt>All sampled: within 0.5 m after</dt><dd>—</dd></div>
+          <div class="readout" id="pt-f1" style="--color: var(--c2)"><dt>Kalman filter: within 0.5 m after</dt><dd>—</dd></div>
+          <div class="readout" id="pt-e0" style="--color: var(--c1)"><dt>All sampled: error at the end</dt><dd>—</dd></div>
+          <div class="readout" id="pt-e1" style="--color: var(--c2)"><dt>Kalman filter: error at the end</dt><dd>—</dd></div>
+        </dl>
+      </div>
+    </section>
   </main>
 
   <footer class="wrap">

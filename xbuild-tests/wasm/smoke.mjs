@@ -188,6 +188,19 @@ function run(name, ...args) {
   }
 }
 
+// Particles: (seed, particles, range sigma). Summary: [time until the robot is found (all sampled,
+// clock in a Kalman filter), position error at the end (all sampled, clock in a Kalman filter)].
+{
+  const s = run("particles", 18, 1000, 0.3);
+  console.log(`particles: error at the end ${fmt([s[2]])} m (all sampled) vs ${fmt([s[3]])} m, found after ${fmt([s[1]])} s`);
+  // The page's note quotes the 14 s, and that the first filter does not find the robot.
+  check(Number.isNaN(s[0]) && s[2] > 1 && s[1] === 14, "particles: the note quotes 14 s, and never for all sampled");
+  for (const args of [[0, NaN, 0], [4294967295, 1e9, 99]]) {
+    const e = run("particles", ...args);
+    check([2, 3].every((i) => Number.isFinite(e[i])), `particles(${args}): ${fmt(e.slice(0, 4))}`);
+  }
+}
+
 if (failures.length > 0) {
   for (const failure of failures) console.error(failure);
   process.exit(1);
