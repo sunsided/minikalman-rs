@@ -7,6 +7,8 @@ flowchart LR
     steady{{"fixed model and rate,<br/>no P needed?"}}
     luenberger["regular<br/>LuenbergerObserver<br/>(fixed gain, no covariance,<br/>MCU-cheap; gain from settle_gain)"]
     fusion{{"many sensors,<br/>fused independently?"}}
+    peaks{{"several peaks,<br/>e.g. position ambiguous?"}}
+    particle["particle<br/>ParticleFilter<br/>(floating point, expensive)"]
     jacobians{{"Jacobians available,<br/>mild nonlinearity?"}}
     definite{{"P loses definiteness?<br/>(f32, fixed point)"}}
     size{{"number of states known<br/>only at runtime?"}}
@@ -41,7 +43,9 @@ flowchart LR
     definite -- yes --> square_root
     definite -- yes --> ud
     fusion -- yes --> information
-    linear -- no --> jacobians
+    linear -- no --> peaks
+    peaks -- yes --> particle
+    peaks -- no --> jacobians
     jacobians -- yes --> curved
     curved -- no --> extended
     curved -- yes --> manifold

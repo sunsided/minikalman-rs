@@ -35,6 +35,8 @@ i32f32 = ["unsafe"]
 nav = ["unsafe"]
 # The same without minikalman's `unsafe`: the f32 square root is libm::sqrtf on the M4F too.
 nav-libm = []
+# A particle filter with 500 particles, f32 (#219).
+particle = ["unsafe"]
 # minikalman's `unsafe` feature (vsqrt.f32 for the f32 square root on the M4F, #174).
 unsafe = ["minikalman/unsafe"]
 # Checks the f32 square root against libm::sqrtf on the target; not measured.

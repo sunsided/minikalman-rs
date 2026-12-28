@@ -41,7 +41,8 @@
 //! - **The hypotheses must not switch.** If the truth can change from one to the other during the
 //!   run, as with motion modes, the weights have to be mixed by transition probabilities in each
 //!   step (IMM), which this example does not do.
-//! - **Too many hypotheses**, such as a position anywhere on a map, need a grid or a particle filter.
+//! - **Too many hypotheses**, such as a position anywhere on a map, need a particle
+//!   filter, as in the `global-localization` example.
 //!
 //! ## Output and bounds
 //!

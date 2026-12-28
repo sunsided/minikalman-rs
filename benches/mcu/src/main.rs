@@ -19,6 +19,8 @@
 mod nav;
 #[cfg(any(feature = "nav", feature = "nav-libm"))]
 mod nav_bench;
+#[cfg(feature = "particle")]
+mod particle;
 
 use core::hint::black_box;
 use cortex_m_rt::entry;
@@ -709,6 +711,8 @@ fn main() -> ! {
         f32_6x3();
         ekf_radar();
     }
+    #[cfg(feature = "particle")]
+    particle::run();
     #[cfg(feature = "i16f16")]
     {
         i16f16_2x1();

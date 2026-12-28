@@ -4,8 +4,9 @@
 //! allocated at runtime, and every matrix lives in a buffer whose size is known at compile time,
 //! in a `static`, on the stack, or on the heap if you'd rather have that. It covers the regular,
 //! extended and unscented filters, the information, UD and square-root forms, RTS and fixed-lag
-//! smoothers, a fixed-gain (Luenberger) observer and recursive least squares, in `f32`, `f64` and
-//! the Q16.16 and Q32.32 types of the [`fixed`](https://docs.rs/fixed) crate.
+//! smoothers, a fixed-gain (Luenberger) observer, a particle filter and recursive least squares, in
+//! `f32`, `f64` and, except for the square-root and particle filters, the Q16.16 and Q32.32 types of
+//! the [`fixed`](https://docs.rs/fixed) crate.
 //!
 //! It started out as the Rust port of the [kalman-clib](https://github.com/sunsided/kalman-clib/)
 //! C library for microcontrollers and of [libfixkalman](https://github.com/sunsided/libfixkalman)
@@ -505,6 +506,7 @@ pub mod models;
 #[cfg(feature = "derive")]
 pub mod named_vector;
 mod observations;
+pub mod particle;
 pub mod smoother;
 mod state_macro;
 mod static_macros;

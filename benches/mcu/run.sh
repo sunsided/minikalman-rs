@@ -6,7 +6,8 @@
 #   PROFILES="..."  Cargo profiles (default: release o3, i.e. opt-level "s" and 3)
 #   TYPES="..."     element types, one firmware binary each (default: f32 i16f16 i32f32
 #                   nav nav-libm; nav and nav-libm are the f32 attitude and GNSS/INS
-#                   workloads with and without minikalman's `unsafe`; nav-libm only on the M4F)
+#                   workloads with and without minikalman's `unsafe`; nav-libm only on the M4F;
+#                   `particle`, a particle filter, is not in the default)
 #   BASE=<rev>      also measure minikalman at git revision <rev> (same firmware source,
 #                   same Cargo.lock) and print both side by side
 #   HEAD_FEATURES=..  extra firmware features for the head side only, e.g. `companion`

@@ -150,7 +150,8 @@ impl<T: MatrixDataTypeBase> FirstOrder<T> {
     }
 }
 
-/// The exponential function `eˣ`, needed by [`first_order`].
+/// The exponential function `eˣ`, needed by [`first_order`] and by the weights of a
+/// [`ParticleFilter`](crate::particle::ParticleFilter).
 ///
 /// Implemented for `f32` and `f64` when `std`, `libm` or `micromath` is enabled. Implement it
 /// for other types, or use [`from_coefficient`].

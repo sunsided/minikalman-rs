@@ -189,6 +189,14 @@ tasks:
 
   # ── Examples ──────────────────────────────────────────────────────────────
 
+  # Particle filter examples
+  example:particle:global-localization:
+    desc: Run the global localization example (particle filter, two beacons)
+    aliases:
+      - example:global-localization
+    cmds:
+      - "{{.CARGO}} run --example global-localization --features std"
+
   # Unscented Kalman Filter examples
   example:ukf:radar-2d:
     desc: Run the radar-2d UKF example (macro-based buffer construction)
