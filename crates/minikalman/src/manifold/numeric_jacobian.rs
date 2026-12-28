@@ -6,7 +6,8 @@ use crate::matrix::{MatrixDataType, MatrixMut};
 /// A state or measurement with a difference that is a vector of `DOF` entries, the counterpart of
 /// [`Manifold::retract`].
 ///
-/// Only [`numeric_jacobian`] needs it, for what the model returns. Arrays, [`So2`] and [`So3`]
+/// [`numeric_jacobian`] needs it for what the model returns, and the
+/// [unscented](crate::manifold::ManifoldKalman::unscented) filter for the state. Arrays, [`So2`] and [`So3`]
 /// implement it. For a measurement that mixes a distance and a bearing, implement it on a struct
 /// and subtract the bearing as [`So2`].
 ///

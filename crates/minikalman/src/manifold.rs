@@ -114,6 +114,58 @@
 //! of `ξ` in the same frame. [`numeric_jacobian`] computes both by central differences if you have
 //! no closed form yet, or want to check one. The [`extended`](crate::extended) module documentation has the
 //! background, including when the invariant form of the error pays off.
+//!
+//! ## Without Jacobians
+//!
+//! [`ManifoldKalman::unscented`] wraps an [`UnscentedKalman`](crate::unscented::UnscentedKalman)
+//! instead. It sends sigma points of the error through your models, so it needs no `A` and `H`, and
+//! it handles larger errors. The state must implement [`LocalDifference`] and `Clone` as well:
+//!
+//! ```
+//! # #[cfg(any(feature = "std", feature = "libm", feature = "micromath"))] {
+//! use minikalman::manifold::{ManifoldKalman, So3};
+//! use minikalman::prelude::*;
+//! use minikalman::unscented::{FilterStorage, ObservationStorage};
+//!
+//! let mut filter_storage = FilterStorage::<3, 7, f32>::new(0.0);
+//! let mut gravity_storage = ObservationStorage::<3, 3, 7, f32>::new(0.0);
+//!
+//! let mut filter =
+//!     ManifoldKalman::unscented(filter_storage.build(1.0, 2.0, 1.0), So3::identity());
+//! filter.estimate_covariance_mut().make_scalar(0.5);
+//! filter.direct_process_noise_mut().make_scalar(1e-4);
+//!
+//! let mut gravity = gravity_storage.build();
+//! gravity.measurement_noise_covariance_mut().make_scalar(0.01);
+//!
+//! // The gyro reads a slow turn, the accelerometer says that the body is tilted by 0.5 rad.
+//! let turn = So3::exp([0.0, 0.0, 0.01]);
+//! let up = So3::exp([0.5, 0.0, 0.0]).inverse_rotate([0.0, 0.0, 1.0]);
+//! for _ in 0..20 {
+//!     filter.predict(|attitude| *attitude = attitude.compose(&turn));
+//!     gravity.measurement_vector_mut().apply(|z| z.as_mut_slice().copy_from_slice(&up));
+//!     let status = filter.correct(&mut gravity, |attitude, z| {
+//!         *z = attitude.inverse_rotate([0.0, 0.0, 1.0]);
+//!     });
+//!     assert!(status.is_applied());
+//! }
+//!
+//! let predicted = filter.nominal().inverse_rotate([0.0, 0.0, 1.0]);
+//! assert!((predicted[1] - up[1]).abs() < 0.05);
+//! # }
+//! ```
+//!
+//! ## Choosing the error coordinates
+//!
+//! [`Manifold::retract`] and [`LocalDifference::difference`] decide in which coordinates the error is
+//! Gaussian. They need not be those of the state. A position measured by its distance can have its
+//! error in polar coordinates, although the state and its motion stay Cartesian: the distance is then
+//! close to linear in the error, and the prior bends along the circle that the measurement describes.
+//!
+//! If the motion model is good and the measurements are noisy or few, choose the coordinates for the
+//! measurement (Scheiber, Ge, Delama, Weiss, Mahony,
+//! [arXiv:2612.26910](https://arxiv.org/abs/2612.26910)). The `range-only` example compares both
+//! choices with both filters: there, the coordinates matter more than the kind of filter.
 
 use core::ops::AddAssign;
 
@@ -124,6 +176,7 @@ mod numeric_jacobian;
 mod reset;
 mod so2;
 mod so3;
+mod unscented;
 
 pub use filter::ManifoldKalman;
 pub use numeric_jacobian::{LocalDifference, numeric_jacobian};

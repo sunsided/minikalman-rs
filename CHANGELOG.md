@@ -15,6 +15,11 @@ This project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   caller provides a scratch slice of `dynamic::scratch_len(n, m)` values ([#229]).
 - Added the `seasonal-period` example, which finds the period of a time series by comparing the
   likelihood of models with 1 to 24 states.
+- Added `ManifoldKalman::unscented`, an unscented error-state filter on manifolds. It needs no
+  Jacobians, only the models and a state that implements `Manifold`, `LocalDifference` and `Clone`
+  ([#232]).
+- Added the `range-only` example, which tracks a point from its distance to a beacon and compares a
+  Cartesian with a polar error, both extended and unscented.
 
 ### Changed
 
@@ -23,6 +28,12 @@ This project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   and 15 % fewer in `I16F16`, and 6 to 7 % fewer on the Cortex-M0+. Larger filters gain up to 4.5 %
   per correction. At `opt-level = 3` nothing gets slower, and the results are the same bit for bit
   ([#201]).
+
+### Fixed
+
+- With the `micromath` backend, a second sigma point correction in a row could make a variance
+  negative, because the approximate square root spread the redrawn sigma points wider than `P`. `P` now
+  follows the points there. Results with `std`, `libm` and fixed point do not change.
 
 ## [0.9.2] - 2026-12-12
 
@@ -639,6 +650,7 @@ This project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 [#209]: https://github.com/sunsided/minikalman-rs/issues/209
 [#218]: https://github.com/sunsided/minikalman-rs/issues/218
 [#229]: https://github.com/sunsided/minikalman-rs/issues/229
+[#232]: https://github.com/sunsided/minikalman-rs/issues/232
 [#185]: https://github.com/sunsided/minikalman-rs/issues/185
 [#186]: https://github.com/sunsided/minikalman-rs/issues/186
 [#177]: https://github.com/sunsided/minikalman-rs/issues/177

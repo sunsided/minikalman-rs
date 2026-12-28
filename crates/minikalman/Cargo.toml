@@ -109,6 +109,11 @@ path = "examples/seasonal_period.rs"
 required-features = ["std"]
 
 [[example]]
+name = "range-only"
+path = "examples/range_only.rs"
+required-features = ["std"]
+
+[[example]]
 name = "augmented-state"
 path = "examples/augmented_state.rs"
 required-features = ["std"]

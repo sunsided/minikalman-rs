@@ -197,6 +197,13 @@ tasks:
     cmds:
       - "{{.CARGO}} run --example radar-2d-ukf --features std"
 
+  example:ukf:range-only:
+    desc: Run the range-only tracking example (Cartesian and polar error, EKF and UKF on a manifold)
+    aliases:
+      - example:range-only
+    cmds:
+      - "{{.CARGO}} run --example range-only --features std"
+
   example:ukf:radar-2d-builder:
     desc: Run the radar-2d UKF example (builder-based buffer construction)
     aliases:

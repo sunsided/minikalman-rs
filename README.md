@@ -60,7 +60,7 @@ flowchart LR
     curved{{"rotation or pose<br/>in the state?"}}
     extended["extended<br/>ExtendedKalman"]
     manifold["manifold<br/>ManifoldKalman"]
-    unscented["unscented<br/>UnscentedKalman<br/>(CKF: α=1, β=0, κ=0)"]
+    unscented["unscented<br/>UnscentedKalman<br/>(CKF: α=1, β=0, κ=0)<br/>rotation or pose:<br/>ManifoldKalman::unscented"]
     outliers{{"outliers or<br/>heavy tails?"}}
     gate["set_gate<br/>correct_robust, correct_nonlinear_robust,<br/>correct_sigma_point_robust (Student-t)<br/>correct_predictively_oriented (regular)<br/>correct_nonlinear_predictively_oriented (extended)"]
     noise{{"R unknown?"}}
@@ -885,6 +885,16 @@ required method. Implementations for headings (`So2`) and 3-D attitudes (`So3`, 
 are included, and you can combine or replace them. The [`se2-iekf`] example brings its own type
 for a planar pose on SE(2). `numeric_jacobian` computes the Jacobians by central differences while
 you have no closed form.
+
+`ManifoldKalman::unscented` does the same with an unscented filter and needs no Jacobians at all. The
+error can also have other coordinates than the state. The
+[`range-only`](https://github.com/sunsided/minikalman-rs/blob/main/crates/minikalman/examples/range_only.rs)
+example tracks a position from its distance to a beacon, where a polar error is far better than a
+Cartesian one:
+
+```shell
+cargo run --example range-only --features=std
+```
 
 The [`attitude-eskf`] example applies the filter to an IMU: a quaternion error-state
 filter in `f32` without allocation (six states, 1448 bytes of storage), with gyro prediction
