@@ -198,8 +198,8 @@
 //! ## Not modelled
 //!
 //! - **Delayed and out-of-sequence GNSS.** A real fix is 50 to 200 ms old when it arrives.
-//!   Wrapping the filter in `minikalman::delayed::DelayedKalman` handles that; the simulated fixes
-//!   arrive at the time they are valid.
+//!   Wrapping the filter in `minikalman::delayed::DelayedKalman` handles that, see the
+//!   `delayed-gnss` example; the simulated fixes here arrive at the time they are valid.
 //! - The accelerometer bias (a 15-state filter), the GNSS antenna lever arm, Earth rotation and
 //!   curvature (the world frame is flat and fixed), time-correlated GNSS and barometer errors,
 //!   magnetometer disturbances (the heading is a clean external yaw), coning and sculling, and

@@ -53,6 +53,8 @@
 //! # }
 //! ```
 //!
+//! The `delayed-gnss` example shows what ignoring the delay costs in a 400 Hz loop.
+//!
 //! On a [`ManifoldKalman`](crate::manifold::ManifoldKalman), the snapshot includes a clone of the
 //! nominal state. Evaluate `H` of the late measurement at
 //! [`snapshot_nominal`](DelayedKalman::snapshot_nominal):

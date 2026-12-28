@@ -248,6 +248,13 @@ tasks:
     cmds:
       - "{{.CARGO}} run --example gnss-ins --features std"
 
+  example:linear:delayed-gnss:
+    desc: Run the delayed GNSS example (fixes that arrive 150 ms late)
+    aliases:
+      - example:delayed-gnss
+    cmds:
+      - "{{.CARGO}} run --example delayed-gnss --features std"
+
   example:ekf:augmented-state:
     desc: Run the joint (augmented-state) parameter estimation example (EKF and UKF vs. dual RLS)
     aliases:

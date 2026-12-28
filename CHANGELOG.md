@@ -26,6 +26,8 @@ This project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - Added `CorrectionStatus::NoLikelihood`, for a measurement that no particle can explain ([#219]).
 - Added the `global-localization` example, which finds a robot from its distance to two beacons with a
   particle filter.
+- Added the `delayed-gnss` example, which fuses GNSS fixes that arrive 150 ms late with
+  `DelayedKalman`.
 - Added the `rao-blackwellized` example, a particle filter with a Kalman filter in each particle
   ([#219]).
 

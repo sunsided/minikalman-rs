@@ -73,6 +73,11 @@ path = "examples/attitude_eskf.rs"
 required-features = ["std"]
 
 [[example]]
+name = "delayed-gnss"
+path = "examples/delayed_gnss.rs"
+required-features = ["std"]
+
+[[example]]
 name = "gnss-ins"
 path = "examples/gnss_ins.rs"
 # `libm` for the model shared with benches/mcu (src/nav.rs), which calls `libm::sinf` directly.
