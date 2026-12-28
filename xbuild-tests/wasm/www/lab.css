@@ -655,6 +655,10 @@ button:disabled {
   aspect-ratio: 16 / 10;
 }
 
+.scope canvas.map.square {
+  aspect-ratio: 1;
+}
+
 footer {
   padding-block: 2.5rem 3rem;
   color: var(--ink-soft);

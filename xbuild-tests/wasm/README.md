@@ -23,6 +23,7 @@ Every trace is computed by minikalman in the module; JS only draws.
 | Parameter estimation | Dual RLS + Kalman filter vs a joint augmented-state EKF on a motor plant with a load step | `parameters.rs` | `exp-parameters.js` |
 | Attitude | A quaternion error-state EKF with an NIS-gated accelerometer vs a ±10 % window on the accelerometer magnitude, with horizon dials | `attitude.rs` | `exp-attitude.js` |
 | Pose | `ManifoldKalman` on an SE(2) pose vs a plain EKF on `(x, y, θ)` for a robot that starts with a wrong heading, on a map | `pose.rs` | `exp-pose.js` |
+| Particles | A particle filter that samples pose and clock vs one with a Kalman filter for the clock in each particle, for a lost robot, as two clouds on a map | `particles.rs` | `exp-particles.js` |
 
 `lab.js` holds the shared glue: loading the module, reading a run, the canvas
 plots, knobs, theme. `main.js` starts each experiment; one failing does not stop
@@ -48,6 +49,7 @@ channels and its summary values.
 | `parameters_run(seed, sensor_sigma, log_q, forgetting)` | See `parameters.rs` |
 | `attitude_run(seed, dynamics, gate, hold_off, window, heading)` | See `attitude.rs` |
 | `pose_run(seed, offset, sigma)` | See `pose.rs` |
+| `particles_run(seed, particles, sigma)` | See `particles.rs` |
 
 Read both buffers as a `Float32Array` over `memory.buffer` after each run. Each
 experiment on the page gets its own instance of the module, so a trap in one
